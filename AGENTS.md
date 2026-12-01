@@ -11,6 +11,7 @@ This file guides all AI agents and contributors working in `/home/nic/Onyra`.
 6. **Mandatory Manual Approval**: Receiving devices must NEVER auto-trust a new onion identity, even with a valid Ed25519 signature. Explicit user approval is required.
 7. **Non-Destructive Migration**: Never close an existing peer connection until the replacement connection to the new `.onion` address is established, mutually authenticated, and confirmed.
 8. **Device Safety**: Keep `android:allowBackup="false"`, `android:usesCleartextTraffic="false"`, bundled on-device ML Kit, and `FLAG_SECURE` on sensitive screens.
+9. **WireGuard Opt-In Boundary**: Any WireGuard (`VpnService`) mesh mode for USB/local service sharing must remain **explicitly opt-in** per peer, exchange keys only via QR or authenticated Tor channels (never a central coordination server), and warn the user that direct/LAN/internet WireGuard exposes endpoint IPs unlike Tor-only mode.
 
 ## Build & Test Conventions
 - Build system: Gradle Kotlin DSL (`./gradlew`).
