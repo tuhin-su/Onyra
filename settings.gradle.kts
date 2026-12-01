@@ -23,5 +23,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "QRMesh"
+rootProject.name = "Onyra"
 include(":app")
