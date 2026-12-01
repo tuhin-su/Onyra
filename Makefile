@@ -1,4 +1,4 @@
-# QRMesh Makefile
+# Onyra Makefile
 # Usage examples:
 #   make build
 #   make release
@@ -19,7 +19,7 @@ ADB_FLAGS    := $(if $(ADB),-s $(ADB),)
 .PHONY: help build release test test-android clean devices install install-release run run-release logcat check-ports
 
 help:
-	@echo "QRMesh Build & Device Targets:"
+	@echo "Onyra Build & Device Targets:"
 	@echo "  make build                 Build debug APK"
 	@echo "  make release               Build release APK (minified)"
 	@echo "  make test                  Run JVM unit tests"
@@ -28,7 +28,7 @@ help:
 	@echo "  make install [ADB=<id>]    Install debug APK on device"
 	@echo "  make run [ADB=<id>]        Build, install, and launch debug app"
 	@echo "  make run-release [ADB=<id>] Build, install, and launch release app"
-	@echo "  make logcat [ADB=<id>]     Tail QRMesh logcat output"
+	@echo "  make logcat [ADB=<id>]     Tail Onyra logcat output"
 	@echo "  make check-ports [ADB=<id>] Verify no exposed TCP listening ports"
 	@echo "  make clean                 Clean Gradle build outputs"
 
