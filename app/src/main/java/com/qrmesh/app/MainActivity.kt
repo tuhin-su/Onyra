@@ -26,7 +26,7 @@ class MainActivity : ComponentActivity() {
                     color = MaterialTheme.colorScheme.background
                 ) {
                     Box(contentAlignment = Alignment.Center) {
-                        Text("QRMesh Initializing...")
+                        Text("Onyra Initializing...")
                     }
                 }
             }
