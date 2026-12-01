@@ -1,4 +1,4 @@
-# QRMesh — Implementation & Verification Tasks
+# Onyra — Implementation & Verification Tasks
 
 ## Build Phases
 - [ ] **Phase 1**: Android project foundation (`settings.gradle.kts`, `build.gradle.kts`, `libs.versions.toml`, `AndroidManifest.xml`, `QRMeshApplication`, `MainActivity`, Compose theme)
