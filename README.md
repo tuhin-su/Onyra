@@ -129,6 +129,7 @@ Supports `HANDSHAKE`, `AUTHENTICATION`, `DATA` (text, binary, chunked file trans
 | QR Pairing | ZXing (generation) + CameraX + Bundled ML Kit (on-device scanning) |
 | Serialization | Kotlin Serialization |
 | Background | Android Foreground Service (`FOREGROUND_SERVICE_DATA_SYNC`) |
+| Mesh Extension (Opt-In) | `com.wireguard.android:tunnel` (`VpnService`) for serverless USB / local virtual-IP service sharing |
 
 ---
 
