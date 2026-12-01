@@ -14,6 +14,7 @@
 - [ ] **Phase 11**: Safe connection migration (establish & verify new session before closing old connection; retain old on failure)
 - [ ] **Phase 12**: Background `ConnectionForegroundService` & Compose UI (`Dashboard`, `Contacts`, `QrPairing`, `ContactDetails`, `Rotation`, `SecuritySettings`, `ConnectionMonitor`)
 - [ ] **Phase 13**: Security testing, hardening & README
+- [ ] **Phase 14**: Serverless WireGuard mesh (`com.wireguard.android:tunnel` + `VpnService`) for opt-in USB / local-link virtual IP service sharing (Tailscale-like peer IPs without a central coordination server)
 
 ## 20-Case End-to-End Verification Matrix (Section 17)
 1. [ ] Start Tor on both devices
