@@ -1,4 +1,4 @@
-# AGENTS.md — QRMesh Engineering & Security Rules
+# AGENTS.md — Onyra Engineering & Security Rules
 
 This file guides all AI agents and contributors working in `/home/nic/Onyra`.
 
