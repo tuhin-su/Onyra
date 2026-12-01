@@ -37,3 +37,4 @@ Devices operate embedded Tor clients, host independent Tor v3 onion services ove
 11. **Phase 11**: Safe connection migration (verify new session before closing old connection).
 12. **Phase 12**: Foreground service, network recovery, and full Compose UI screens.
 13. **Phase 13**: Security testing, hardening, and two-device/emulator verification.
+14. **Phase 14 (Mesh Extension — Opt-In)**: Serverless **WireGuard** (`com.wireguard.android:tunnel` + `VpnService`) virtual IP mesh for **USB / local-link service sharing** (Tailscale-like deterministic private virtual IPs derived from `device_id`, with WireGuard keys exchanged via QR or the authenticated Tor channel—zero central coordination server).
