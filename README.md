@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="logo.png" alt="QRMesh / Onyra Logo" width="240" />
+  <img src="logo.png" alt="Onyra Logo" width="240" />
 </p>
 
-<h1 align="center">QRMesh</h1>
+<h1 align="center">Onyra</h1>
 
 <p align="center">
   <strong>Serverless, Tor-Based, QR-Paired Android Communication — Zero Central Servers, Zero Metadata, No Surveillance or Government Tracking</strong>
@@ -16,7 +16,7 @@
 
 ## Overview
 
-**QRMesh** is a native Android application built with Kotlin and Jetpack Compose that enables two or more Android devices to establish persistent, authenticated, encrypted, bidirectional communication channels directly over **Tor v3 onion services**—with **zero central servers**, **zero cloud databases**, **zero user accounts**, and **zero externally exposed listening ports**.
+**Onyra** is a native Android application built with Kotlin and Jetpack Compose that enables two or more Android devices to establish persistent, authenticated, encrypted, bidirectional communication channels directly over **Tor v3 onion services**—with **zero central servers**, **zero cloud databases**, **zero user accounts**, and **zero externally exposed listening ports**.
 
 Devices discover and pair in person (or out-of-band) via signed **QR codes**, isolate each contact behind its own dedicated Tor v3 onion service and Tor circuit, and support **manually initiated, contact-specific onion identity rotation** with **mandatory manual approval** and **non-destructive connection migration**.
 
@@ -45,7 +45,7 @@ Devices discover and pair in person (or out-of-band) via signed **QR codes**, is
 ### 1. Clean Architecture + MVVM Layers
 
 ```text
-QRMesh (com.qrmesh.app)
+Onyra (com.qrmesh.app)
 ├── presentation/          # Jetpack Compose (Material 3) UI & StateFlow ViewModels
 │   ├── dashboard/         # Tor bootstrap status, active peers, service controls
 │   ├── contacts/          # Trusted peer list, online status, onion & fingerprint
@@ -155,7 +155,7 @@ make devices
 make run ADB=emulator-5554
 make run-release ADB=emulator-5554
 
-# Tail QRMesh logs or verify zero exposed TCP listening ports
+# Tail Onyra logs or verify zero exposed TCP listening ports
 make logcat ADB=emulator-5554
 make check-ports ADB=emulator-5554
 ```
@@ -172,3 +172,6 @@ make check-ports ADB=emulator-5554
 - [PLAN.md](PLAN.md) — Architecture decisions and 13-phase build plan
 - [TASKS.md](TASKS.md) — Phase checklist and 20-case end-to-end verification matrix
 - [AGENTS.md](AGENTS.md) — Engineering and hard security/non-traceability rules
+- [LICENSE](LICENSE) — Apache License 2.0 (open-source code; trademarks excluded per Section 6)
+- [DISCLAIMER.md](DISCLAIMER.md) — Zero-liability usage disclaimer & trademark protection
+- [PRIVACY.md](PRIVACY.md) — Zero-data-collection privacy policy
