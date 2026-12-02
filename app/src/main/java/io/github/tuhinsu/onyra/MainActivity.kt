@@ -180,7 +180,6 @@ class MainActivity : ComponentActivity() {
                             isOnline = connectedIds.contains(currentPeer.peerId),
                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
-                            onToggleWireGuard = { vm.toggleWireGuardOptIn(currentPeer, it) },
                             onEditContact = { name, onion ->
                                 vm.editContact(currentPeer.peerId, name, onion) { updated ->
                                     selectedPeer = updated
@@ -326,7 +325,6 @@ class MainActivity : ComponentActivity() {
                                                             isOnline = connectedIds.contains(currentPeer.peerId),
                                                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                                                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
-                                                            onToggleWireGuard = { vm.toggleWireGuardOptIn(currentPeer, it) },
                                                             onEditContact = { name, onion ->
                                                                 vm.editContact(currentPeer.peerId, name, onion) { updated ->
                                                                     selectedPeer = updated

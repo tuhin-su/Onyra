@@ -15,7 +15,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -23,7 +22,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
@@ -34,7 +32,6 @@ fun ContactDetailsScreen(
     isOnline: Boolean,
     onRotateOnion: () -> Unit,
     onSendMessage: (String) -> Unit,
-    onToggleWireGuard: (Boolean) -> Unit,
     onEditContact: (displayName: String, onionAddress: String) -> Unit = { _, _ -> },
     onDeleteContact: () -> Unit = {},
     onBack: () -> Unit
@@ -111,27 +108,6 @@ fun ContactDetailsScreen(
                         }
                     }
                 ) { Text("Send over Tor") }
-            }
-        }
-
-        Card(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("WireGuard USB/Local Mesh (Opt-In)", style = MaterialTheme.typography.titleMedium)
-                    Switch(checked = peer.wireGuardOptIn, onCheckedChange = onToggleWireGuard)
-                }
-                Text(
-                    "Warning: Direct/LAN/USB WireGuard exposes endpoint IPs to this peer, unlike Tor-only mode.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-                peer.wireGuardVirtualIp?.let {
-                    Text("Virtual Mesh IP: $it", style = MaterialTheme.typography.bodySmall)
-                }
             }
         }
     }

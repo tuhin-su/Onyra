@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import io.github.tuhinsu.corecommunication.core.network.WireGuardMeshManager
 import io.github.tuhinsu.corecommunication.core.security.AuditLogger
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
 import io.github.tuhinsu.corecommunication.data.db.entity.KeyVersionEntity
@@ -64,7 +63,6 @@ class MainViewModel @Inject constructor(
     private val messagingManager: MessagingManager,
     private val rotationManager: RotationManager,
     private val approvalManager: ApprovalManager,
-    private val wireGuardMeshManager: WireGuardMeshManager,
     private val backupManager: BackupManager,
     private val messageNotificationService: MessageNotificationService
 ) : ViewModel() {
@@ -343,17 +341,6 @@ class MainViewModel @Inject constructor(
                 onDeleted()
             }.onFailure {
                 _statusBanner.value = "Delete failed: ${it.message}"
-            }
-        }
-    }
-
-    fun toggleWireGuardOptIn(peer: PeerEntity, enabled: Boolean) {
-        viewModelScope.launch {
-            wireGuardMeshManager.setPeerWireGuardOptIn(peer, enabled)
-            _statusBanner.value = if (enabled) {
-                "WireGuard USB/local IP enabled: ${wireGuardMeshManager.deriveVirtualMeshIp(peer.peerId)}"
-            } else {
-                "WireGuard disabled; Tor-only mode active"
             }
         }
     }

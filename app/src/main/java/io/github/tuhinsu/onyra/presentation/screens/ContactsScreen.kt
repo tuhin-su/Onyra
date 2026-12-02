@@ -69,8 +69,7 @@ import kotlin.math.absoluteValue
 
 private enum class ChatFilter(val label: String) {
     ALL("All"),
-    ONLINE("Online"),
-    WIREGUARD("WG USB")
+    ONLINE("Online")
 }
 
 @Composable
@@ -99,7 +98,6 @@ fun ContactsScreen(
             val matchesFilter = when (filter) {
                 ChatFilter.ALL -> true
                 ChatFilter.ONLINE -> connectedPeerIds.contains(peer.peerId)
-                ChatFilter.WIREGUARD -> peer.wireGuardOptIn
             }
             matchesQuery && matchesFilter
         }
@@ -253,9 +251,6 @@ fun ContactsScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
-                                    if (peer.wireGuardOptIn) {
-                                        StatusBadgeChip("WG USB", OnyraTeal)
-                                    }
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
