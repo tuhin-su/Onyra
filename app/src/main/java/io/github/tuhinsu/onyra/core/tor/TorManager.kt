@@ -62,7 +62,11 @@ class TorManager @Inject constructor(
                             proc.inputStream.bufferedReader().use { reader ->
                                 while (true) {
                                     val line = reader.readLine() ?: break
-                                    AuditLogger.d("libtor", line)
+                                    if (line.contains("[warn]") || line.contains("[err]")) {
+                                        AuditLogger.security("libtor", line)
+                                    } else {
+                                        AuditLogger.d("libtor", line)
+                                    }
                                 }
                             }
                         }

@@ -7,7 +7,9 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.tuhinsu.onyra.core.network.WireGuardMeshManager
 import io.github.tuhinsu.onyra.core.protocol.FrameType
+import io.github.tuhinsu.onyra.core.security.AuditLogger
 import io.github.tuhinsu.onyra.core.tor.OnionServiceManager
+import io.github.tuhinsu.onyra.core.tor.Socks5UdsConnector
 import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
 import io.github.tuhinsu.onyra.core.tor.TorManager
 import io.github.tuhinsu.onyra.data.db.entity.KeyVersionEntity
@@ -50,6 +52,7 @@ class MainViewModel @Inject constructor(
     private val identityManager: IdentityManager,
     private val torManager: TorManager,
     private val onionServiceManager: OnionServiceManager,
+    private val socksConnector: Socks5UdsConnector,
     private val peerRepository: PeerRepository,
     private val keyRepository: KeyRepository,
     private val rotationRepository: RotationRepository,
@@ -316,6 +319,28 @@ class MainViewModel @Inject constructor(
                     restartService()
                 }
                 .onFailure { _statusBanner.value = "Restore failed: ${it.message}" }
+        }
+    }
+
+    fun runTorSelfTest() {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val t0 = System.currentTimeMillis()
+            AuditLogger.tor("SelfTest", "Starting local Tor .onion self-test…")
+            runCatching {
+                val onion = onionServiceManager.createEphemeralPairingService()
+                val sock = socksConnector.connectOnion(
+                    onionAddress = onion.onionAddress,
+                    port = OnionServiceManager.VIRTUAL_PORT,
+                    isolationKey = "selftest",
+                    connectTimeoutMs = 45_000
+                )
+                sock.close()
+            }.onSuccess {
+                val sec = (System.currentTimeMillis() - t0) / 1000.0
+                AuditLogger.tor("SelfTest", "Tor .onion self-test PASSED in ${"%.1f".format(sec)}s")
+            }.onFailure {
+                AuditLogger.security("SelfTest", "Tor .onion self-test FAILED", it)
+            }
         }
     }
 }

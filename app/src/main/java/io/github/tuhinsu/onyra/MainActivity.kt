@@ -139,7 +139,10 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (showLogs) {
-                    LogsScreen(onBack = { showLogs = false })
+                    LogsScreen(
+                        onRunTorSelfTest = vm::runTorSelfTest,
+                        onBack = { showLogs = false }
+                    )
                 } else if (!isWide && currentPeer != null && activeTab == OnyraTab.CHATS) {
                     if (showPeerDetails) {
                         ContactDetailsScreen(

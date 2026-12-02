@@ -20,6 +20,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
@@ -45,7 +46,10 @@ import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun LogsScreen(onBack: () -> Unit) {
+fun LogsScreen(
+    onRunTorSelfTest: () -> Unit,
+    onBack: () -> Unit
+) {
     var selectedCategory by remember { mutableStateOf<LogCategory?>(null) }
     var refreshTick by remember { mutableIntStateOf(0) }
     var entries by remember { mutableStateOf<List<LogEntry>>(emptyList()) }
@@ -67,6 +71,10 @@ fun LogsScreen(onBack: () -> Unit) {
                 },
                 title = { Text("Tor, Tx/Rx & Attack Logs") },
                 actions = {
+                    OutlinedButton(onClick = {
+                        onRunTorSelfTest()
+                        refreshTick++
+                    }) { Text("Test Tor") }
                     IconButton(onClick = { refreshTick++ }) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
