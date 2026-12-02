@@ -239,6 +239,7 @@ class MessagingManager @Inject constructor(
     }
 
     private suspend fun handleIncomingData(peerId: String, payload: ByteArray) {
+        if (LanShareManager.isLanSharePayload(payload)) return
         val decoded = ChatWireCodec.decode(payload)
         val inserted = messageRepository.insertIfAbsent(
             MessageEntity(

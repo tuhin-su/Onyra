@@ -205,7 +205,7 @@ class LanShareManager @Inject constructor() {
         pendingOpenResponses.clear()
     }
 
-    fun handleInboundFrame(peerId: String, type: FrameType, payload: ByteArray) {
+    suspend fun handleInboundFrame(peerId: String, type: FrameType, payload: ByteArray) {
         when {
             type == FrameType.LAN_SHARE_CONTROL -> {
                 val msg = runCatching {
@@ -230,7 +230,7 @@ class LanShareManager @Inject constructor() {
         }
     }
 
-    private fun handleInboundData(peerId: String, payload: ByteArray) {
+    private suspend fun handleInboundData(peerId: String, payload: ByteArray) {
         if (payload.size <= 36) return
         val streamIdBytes = payload.copyOfRange(0, 36)
         val streamId = String(streamIdBytes, Charsets.US_ASCII)
@@ -242,13 +242,8 @@ class LanShareManager @Inject constructor() {
         } else {
             rawBody
         }
-        if (entry.writeChannel.trySend(data).isFailure) {
-            // Apply backpressure on IO scope if channel buffer is full
-            scope.launch {
-                runCatching { entry.writeChannel.send(data) }
-                    .onFailure { closeStream(peerId, streamId) }
-            }
-        }
+        runCatching { entry.writeChannel.send(data) }
+            .onFailure { closeStream(peerId, streamId) }
     }
 
     private fun handleControl(peerId: String, msg: LanShareControlMsg) {

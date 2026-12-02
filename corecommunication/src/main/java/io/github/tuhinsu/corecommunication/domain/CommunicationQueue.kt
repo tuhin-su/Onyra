@@ -71,6 +71,12 @@ class CommunicationQueue @Inject constructor(
         if (existing?.status == CommQueueStatus.CONNECTING) {
             return
         }
+        if (!immediate &&
+            existing?.status == CommQueueStatus.RETRY_SCHEDULED &&
+            existing.nextRetryAt > System.currentTimeMillis()
+        ) {
+            return
+        }
         val isTorReady = torManager.bootstrapState.value is TorBootstrapState.Ready
         val nextStatus = if (!isTorReady) CommQueueStatus.WAITING_FOR_TOR else CommQueueStatus.QUEUED
         entries[peerId] = CommQueueItem(
