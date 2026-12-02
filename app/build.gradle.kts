@@ -15,16 +15,43 @@ android {
         applicationId = "io.github.tuhinsu.onyra"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = (project.findProperty("onyraVersionCode") as String?)?.toIntOrNull() ?: 1
+        versionName = (project.findProperty("onyraVersionName") as String?) ?: "0.1.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        val storePath = System.getenv("ONYRA_SIGNING_STORE_FILE")
+        val storePass = System.getenv("ONYRA_SIGNING_STORE_PASSWORD")
+        val keyAlias = System.getenv("ONYRA_SIGNING_KEY_ALIAS")
+        val keyPass = System.getenv("ONYRA_SIGNING_KEY_PASSWORD")
+        if (!storePath.isNullOrBlank() && !storePass.isNullOrBlank() &&
+            !keyAlias.isNullOrBlank() && !keyPass.isNullOrBlank()
+        ) {
+            create("release") {
+                storeFile = file(storePath)
+                storePassword = storePass
+                this.keyAlias = keyAlias
+                this.keyPassword = keyPass
+            }
+        }
+    }
+
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            isUniversalApk = true
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
