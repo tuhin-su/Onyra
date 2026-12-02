@@ -83,10 +83,15 @@ class MainViewModel @Inject constructor(
     private val _messagesByPeer = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     val messagesByPeer: StateFlow<Map<String, List<ChatMessage>>> = _messagesByPeer.asStateFlow()
 
+    private val _backgroundMeshEnabled = MutableStateFlow(true)
+    val backgroundMeshEnabled: StateFlow<Boolean> = _backgroundMeshEnabled.asStateFlow()
+
     init {
         viewModelScope.launch {
             _localIdentity.value = identityManager.getOrCreateIdentity()
         }
+        // Auto-start background Tor mesh service like WhatsApp/Telegram persistent connection
+        ConnectionForegroundService.start(context)
         viewModelScope.launch {
             connectionManager.incomingMessages.collect { incoming ->
                 if (incoming.frame.type == FrameType.DATA) {
@@ -110,8 +115,19 @@ class MainViewModel @Inject constructor(
         }
     }
 
-    fun startService() = ConnectionForegroundService.start(context)
-    fun stopService() = ConnectionForegroundService.stop(context)
+    fun startService() {
+        _backgroundMeshEnabled.value = true
+        ConnectionForegroundService.start(context)
+    }
+
+    fun stopService() {
+        _backgroundMeshEnabled.value = false
+        ConnectionForegroundService.stop(context)
+    }
+
+    fun setBackgroundMeshEnabled(enabled: Boolean) {
+        if (enabled) startService() else stopService()
+    }
 
     fun generateQrInvitation() {
         viewModelScope.launch {

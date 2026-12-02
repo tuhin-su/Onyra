@@ -1,17 +1,20 @@
 package io.github.tuhinsu.onyra
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
-import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.QrCodeScanner
-import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SyncLock
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
@@ -28,6 +31,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
@@ -36,7 +40,6 @@ import io.github.tuhinsu.onyra.presentation.MainViewModel
 import io.github.tuhinsu.onyra.presentation.screens.ChatScreen
 import io.github.tuhinsu.onyra.presentation.screens.ContactDetailsScreen
 import io.github.tuhinsu.onyra.presentation.screens.ContactsScreen
-import io.github.tuhinsu.onyra.presentation.screens.DashboardScreen
 import io.github.tuhinsu.onyra.presentation.screens.QrPairingScreen
 import io.github.tuhinsu.onyra.presentation.screens.RotationScreen
 import io.github.tuhinsu.onyra.presentation.screens.SecuritySettingsScreen
@@ -44,21 +47,32 @@ import io.github.tuhinsu.onyra.presentation.theme.QRMeshTheme
 
 private enum class OnyraTab {
     CHATS,
-    MESH,
     PAIR,
     ROTATIONS,
-    SECURITY
+    SETTINGS
 }
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val notifPermLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { /* Foreground notification permission handled */ }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notifPermLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+
         setContent {
             QRMeshTheme {
                 val vm: MainViewModel = hiltViewModel()
                 val torState by vm.torState.collectAsStateWithLifecycle()
+                val backgroundMeshEnabled by vm.backgroundMeshEnabled.collectAsStateWithLifecycle()
                 val localIdentity by vm.localIdentity.collectAsStateWithLifecycle()
                 val peers by vm.trustedPeers.collectAsStateWithLifecycle()
                 val connectedIds by vm.connectedPeerIds.collectAsStateWithLifecycle()
@@ -130,12 +144,6 @@ class MainActivity : ComponentActivity() {
                                     label = { Text("Chats") }
                                 )
                                 NavigationBarItem(
-                                    selected = activeTab == OnyraTab.MESH,
-                                    onClick = { selectedPeer = null; activeTab = OnyraTab.MESH },
-                                    icon = { Icon(Icons.Default.Hub, contentDescription = null) },
-                                    label = { Text("Mesh") }
-                                )
-                                NavigationBarItem(
                                     selected = activeTab == OnyraTab.PAIR,
                                     onClick = { selectedPeer = null; activeTab = OnyraTab.PAIR },
                                     icon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null) },
@@ -158,10 +166,10 @@ class MainActivity : ComponentActivity() {
                                     label = { Text("Rotate") }
                                 )
                                 NavigationBarItem(
-                                    selected = activeTab == OnyraTab.SECURITY,
-                                    onClick = { selectedPeer = null; activeTab = OnyraTab.SECURITY },
-                                    icon = { Icon(Icons.Default.Security, contentDescription = null) },
-                                    label = { Text("Security") }
+                                    selected = activeTab == OnyraTab.SETTINGS,
+                                    onClick = { selectedPeer = null; activeTab = OnyraTab.SETTINGS },
+                                    icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                    label = { Text("Settings") }
                                 )
                             }
                         }
@@ -175,16 +183,6 @@ class MainActivity : ComponentActivity() {
                                     messagesByPeer = messagesByPeer,
                                     onSelectPeer = { selectedPeer = it; showPeerDetails = false },
                                     onOpenPairQr = { activeTab = OnyraTab.PAIR }
-                                )
-                                OnyraTab.MESH -> DashboardScreen(
-                                    torState = torState,
-                                    localIdentity = localIdentity,
-                                    trustedPeerCount = peers.size,
-                                    connectedPeerCount = connectedIds.size,
-                                    pendingApprovals = pendingApprovals,
-                                    onStartService = vm::startService,
-                                    onStopService = vm::stopService,
-                                    onOpenRotations = { activeTab = OnyraTab.ROTATIONS }
                                 )
                                 OnyraTab.PAIR -> QrPairingScreen(
                                     qrPayload = qrPayload,
@@ -201,9 +199,15 @@ class MainActivity : ComponentActivity() {
                                     onApprove = vm::approveRotation,
                                     onReject = vm::rejectRotation
                                 )
-                                OnyraTab.SECURITY -> SecuritySettingsScreen(
+                                OnyraTab.SETTINGS -> SecuritySettingsScreen(
+                                    torState = torState,
+                                    backgroundMeshEnabled = backgroundMeshEnabled,
+                                    trustedPeerCount = peers.size,
+                                    connectedPeerCount = connectedIds.size,
                                     localIdentity = localIdentity,
-                                    revokedKeys = revokedKeys
+                                    revokedKeys = revokedKeys,
+                                    onToggleBackgroundMesh = vm::setBackgroundMeshEnabled,
+                                    onRestartMesh = vm::startService
                                 )
                             }
                         }
