@@ -5,7 +5,8 @@ import io.github.tuhinsu.onyra.core.security.AuditLogger
 import io.github.tuhinsu.onyra.data.db.entity.OnionServiceEntity
 import io.github.tuhinsu.onyra.data.db.entity.OnionServiceStatus
 import io.github.tuhinsu.onyra.data.repository.PeerRepository
-import java.util.UUID
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -29,7 +30,15 @@ class OnionServiceManager @Inject constructor(
             virtualPort = VIRTUAL_PORT,
             targetEndpoint = inboundServer.torForwardTarget()
         )
-        AuditLogger.i("OnionService", "Created ephemeral pairing service: ${AuditLogger.redactOnion(result.onionAddress)}")
+        // Wait up to 15s for Tor to publish the v3 descriptor so peers can reach it immediately
+        withTimeoutOrNull(15_000L) {
+            controlClient.events.firstOrNull { line ->
+                line.contains("HS_DESC") &&
+                    line.contains("UPLOADED") &&
+                    line.contains(result.serviceId)
+            }
+        }
+        AuditLogger.tor("OnionService", "Pairing service ready: ${AuditLogger.redactOnion(result.onionAddress)}")
         return result
     }
 

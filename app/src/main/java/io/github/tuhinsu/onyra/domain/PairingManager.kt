@@ -18,6 +18,7 @@ import io.github.tuhinsu.onyra.data.repository.KeyRepository
 import io.github.tuhinsu.onyra.data.repository.PeerRepository
 import io.github.tuhinsu.onyra.domain.model.PairingInvitation
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -149,12 +150,24 @@ class PairingManager @Inject constructor(
         ).toByteArray(Charsets.UTF_8)
 
         val acceptedPeerOnion = try {
-            val socket = socksConnector.connectOnion(
-                onionAddress = invite.onionAddress,
-                port = OnionServiceManager.VIRTUAL_PORT,
-                isolationKey = invite.deviceId,
-                soTimeoutMs = 75_000
-            )
+            var lastErr: Throwable? = null
+            var connectedSocket: android.net.LocalSocket? = null
+            for (attempt in 1..3) {
+                try {
+                    connectedSocket = socksConnector.connectOnion(
+                        onionAddress = invite.onionAddress,
+                        port = OnionServiceManager.VIRTUAL_PORT,
+                        isolationKey = invite.deviceId,
+                        soTimeoutMs = 75_000
+                    )
+                    break
+                } catch (t: Throwable) {
+                    lastErr = t
+                    AuditLogger.security("PairingSock", "Tor SOCKS attempt $attempt failed", t)
+                    if (attempt < 3) delay(3_000L)
+                }
+            }
+            val socket = connectedSocket ?: throw (lastErr ?: IllegalStateException("Tor SOCKS connection failed"))
             LocalSocketTransport(socket).use { transport ->
                 val reqFrame = BinaryFrame(
                     type = FrameType.PAIRING_REQUEST,
