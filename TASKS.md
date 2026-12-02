@@ -12,8 +12,8 @@
 - [x] **Phase 9**: Contact-specific manual identity rotation (`RotationManager`, strictly manual trigger, `IDENTITY_UPDATE`)
 - [x] **Phase 10**: Signed updates & manual fingerprint approval (`ApprovalManager`, notification + UI prompt, `ROTATION_APPROVAL` / `ROTATION_REJECTION`)
 - [x] **Phase 11**: Safe connection migration (establish & verify new session before closing old connection; retain old on failure)
-- [x] **Phase 12**: Background `ConnectionForegroundService` & Compose UI (`Dashboard`, `Contacts`, `QrPairing`, `ContactDetails`, `Rotation`, `SecuritySettings`)
-- [ ] **Phase 13**: Run `./gradlew testDebugUnitTest` & two-device security verification (requires Android SDK + JDK 17/21 + Gradle)
+- [x] **Phase 12**: Background `ConnectionForegroundService` (auto-start + battery exemption) & modern WhatsApp/Telegram-style Compose UI (`Chats`, `ChatScreen`, `QrPairing`, `ContactDetails`, `Rotation`, `Settings`, off-thread `LogsScreen`, `BackHandler`)
+- [x] **Phase 13 (Unit Tests & APK)**: `./gradlew testDebugUnitTest assembleDebug` passing (two-device live verification matrix below remains for 2-device testing)
 - [x] **Phase 14**: Serverless WireGuard mesh helper (`WireGuardMeshManager`) for opt-in USB / local-link virtual IP service sharing
 
 ## 20-Case End-to-End Verification Matrix (Section 17)
