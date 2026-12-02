@@ -2,13 +2,43 @@ package io.github.tuhinsu.onyra.core.security
 
 import android.util.Log
 import io.github.tuhinsu.onyra.BuildConfig
+import java.util.concurrent.atomic.AtomicLong
+
+enum class LogCategory {
+    TOR,
+    TRAFFIC,
+    SECURITY
+}
+
+data class LogEntry(
+    val id: Long,
+    val timestamp: Long,
+    val category: LogCategory,
+    val component: String,
+    val message: String
+)
 
 /**
- * Redacted logger: never emits private keys, session keys, .onion addresses,
- * or full fingerprints in release builds.
+ * Redacted, bounded in-memory logger:
+ * - Never emits private keys, session keys, .onion addresses, or full fingerprints.
+ * - Uses an O(1) bounded ring buffer (max 200 entries) with zero UI-thread work
+ *   until the user explicitly opens the Logs viewer on a background thread.
  */
 object AuditLogger {
     private const val TAG = "Onyra"
+    private const val MAX_ENTRIES = 200
+
+    private val seq = AtomicLong(1L)
+    private val buffer = ArrayDeque<LogEntry>(MAX_ENTRIES)
+
+    fun tor(component: String, message: String) =
+        record(LogCategory.TOR, component, message)
+
+    fun traffic(component: String, message: String) =
+        record(LogCategory.TRAFFIC, component, message)
+
+    fun security(component: String, message: String, throwable: Throwable? = null) =
+        record(LogCategory.SECURITY, component, message, throwable, isWarn = true)
 
     fun d(component: String, message: String) {
         if (BuildConfig.DEBUG) {
@@ -16,16 +46,52 @@ object AuditLogger {
         }
     }
 
-    fun i(component: String, message: String) {
-        Log.i("$TAG/$component", redactSensitive(message))
+    fun i(component: String, message: String) =
+        record(LogCategory.TOR, component, message)
+
+    fun w(component: String, message: String, throwable: Throwable? = null) =
+        record(LogCategory.SECURITY, component, message, throwable, isWarn = true)
+
+    fun e(component: String, message: String, throwable: Throwable? = null) =
+        record(LogCategory.SECURITY, component, message, throwable, isWarn = true)
+
+    private fun record(
+        category: LogCategory,
+        component: String,
+        message: String,
+        throwable: Throwable? = null,
+        isWarn: Boolean = false
+    ) {
+        val safe = redactSensitive(message)
+        if (isWarn) {
+            Log.w("$TAG/$component", safe, throwable)
+        } else {
+            Log.i("$TAG/$component", safe)
+        }
+        val entry = LogEntry(
+            id = seq.getAndIncrement(),
+            timestamp = System.currentTimeMillis(),
+            category = category,
+            component = component,
+            message = if (throwable?.message != null) "$safe (${redactSensitive(throwable.message!!)})" else safe
+        )
+        synchronized(buffer) {
+            if (buffer.size >= MAX_ENTRIES) buffer.removeFirst()
+            buffer.addLast(entry)
+        }
     }
 
-    fun w(component: String, message: String, throwable: Throwable? = null) {
-        Log.w("$TAG/$component", redactSensitive(message), throwable)
+    /**
+     * Call from Dispatchers.Default in the Logs viewer only.
+     */
+    fun snapshot(category: LogCategory? = null): List<LogEntry> {
+        val copy = synchronized(buffer) { buffer.toList() }
+        val filtered = if (category == null) copy else copy.filter { it.category == category }
+        return filtered.asReversed()
     }
 
-    fun e(component: String, message: String, throwable: Throwable? = null) {
-        Log.e("$TAG/$component", redactSensitive(message), throwable)
+    fun clear() {
+        synchronized(buffer) { buffer.clear() }
     }
 
     fun redactOnion(onion: String): String {

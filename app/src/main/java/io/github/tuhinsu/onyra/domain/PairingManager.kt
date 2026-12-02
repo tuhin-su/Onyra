@@ -5,6 +5,7 @@ import io.github.tuhinsu.onyra.core.crypto.SessionCrypto
 import io.github.tuhinsu.onyra.core.protocol.BinaryFrame
 import io.github.tuhinsu.onyra.core.protocol.BinaryFrameCodec
 import io.github.tuhinsu.onyra.core.protocol.FrameType
+import io.github.tuhinsu.onyra.core.security.AuditLogger
 import io.github.tuhinsu.onyra.core.security.ReplayCache
 import io.github.tuhinsu.onyra.core.tor.LocalSocketTransport
 import io.github.tuhinsu.onyra.core.tor.OnionServiceManager
@@ -67,15 +68,22 @@ class PairingManager @Inject constructor(
         val invite = json.decodeFromString<PairingInvitation>(rawJson)
         require(invite.protocol == "qrmesh" && invite.version == 1) { "Unsupported pairing protocol" }
         require(invite.onionAddress.endsWith(".onion")) { "Invalid onion address" }
-        require(replayCache.acceptIfFresh(invite.nonce, invite.expiresAt)) { "Invitation expired or replayed" }
+        if (!replayCache.acceptIfFresh(invite.nonce, invite.expiresAt)) {
+            AuditLogger.security("PairingGuard", "Blocked expired or replayed QR invitation")
+            throw IllegalArgumentException("Invitation expired or replayed")
+        }
 
         val pubBytes = IdentityCrypto.decodeBase64(invite.identityPublicKey)
         val derivedId = IdentityCrypto.deriveDeviceId(pubBytes)
-        require(derivedId == invite.deviceId) { "Device ID does not match public key" }
+        if (derivedId != invite.deviceId) {
+            AuditLogger.security("PairingGuard", "Blocked QR with mismatched device_id")
+            throw IllegalArgumentException("Device ID does not match public key")
+        }
 
         val sigBytes = IdentityCrypto.decodeBase64(invite.signature)
-        require(IdentityCrypto.verify(pubBytes, invite.canonicalSigningBytes(), sigBytes)) {
-            "Invalid pairing invitation signature"
+        if (!IdentityCrypto.verify(pubBytes, invite.canonicalSigningBytes(), sigBytes)) {
+            AuditLogger.security("PairingGuard", "Blocked QR with invalid Ed25519 signature")
+            throw IllegalArgumentException("Invalid pairing invitation signature")
         }
 
         return VerifiedPairingCandidate(

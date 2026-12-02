@@ -40,6 +40,7 @@ import io.github.tuhinsu.onyra.presentation.MainViewModel
 import io.github.tuhinsu.onyra.presentation.screens.ChatScreen
 import io.github.tuhinsu.onyra.presentation.screens.ContactDetailsScreen
 import io.github.tuhinsu.onyra.presentation.screens.ContactsScreen
+import io.github.tuhinsu.onyra.presentation.screens.LogsScreen
 import io.github.tuhinsu.onyra.presentation.screens.QrPairingScreen
 import io.github.tuhinsu.onyra.presentation.screens.RotationScreen
 import io.github.tuhinsu.onyra.presentation.screens.SecuritySettingsScreen
@@ -86,6 +87,7 @@ class MainActivity : ComponentActivity() {
                 var activeTab by remember { mutableStateOf(OnyraTab.CHATS) }
                 var selectedPeer by remember { mutableStateOf<PeerEntity?>(null) }
                 var showPeerDetails by remember { mutableStateOf(false) }
+                var showLogs by remember { mutableStateOf(false) }
                 val snackbarHostState = remember { SnackbarHostState() }
 
                 LaunchedEffect(banner) {
@@ -100,8 +102,9 @@ class MainActivity : ComponentActivity() {
                 }
 
                 // Handle Android hardware & gesture back navigation cleanly
-                BackHandler(enabled = currentPeer != null || activeTab != OnyraTab.CHATS) {
+                BackHandler(enabled = showLogs || currentPeer != null || activeTab != OnyraTab.CHATS) {
                     when {
+                        showLogs -> showLogs = false
                         currentPeer != null && showPeerDetails -> showPeerDetails = false
                         currentPeer != null -> {
                             selectedPeer = null
@@ -111,7 +114,9 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                if (currentPeer != null && activeTab == OnyraTab.CHATS) {
+                if (showLogs) {
+                    LogsScreen(onBack = { showLogs = false })
+                } else if (currentPeer != null && activeTab == OnyraTab.CHATS) {
                     if (showPeerDetails) {
                         ContactDetailsScreen(
                             peer = currentPeer,
@@ -207,7 +212,8 @@ class MainActivity : ComponentActivity() {
                                     localIdentity = localIdentity,
                                     revokedKeys = revokedKeys,
                                     onToggleBackgroundMesh = vm::setBackgroundMeshEnabled,
-                                    onRestartMesh = vm::startService
+                                    onRestartMesh = vm::startService,
+                                    onOpenLogs = { showLogs = true }
                                 )
                             }
                         }

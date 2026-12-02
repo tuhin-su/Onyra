@@ -48,7 +48,8 @@ fun SecuritySettingsScreen(
     localIdentity: LocalDeviceIdentity?,
     revokedKeys: List<KeyVersionEntity>,
     onToggleBackgroundMesh: (Boolean) -> Unit,
-    onRestartMesh: () -> Unit
+    onRestartMesh: () -> Unit,
+    onOpenLogs: () -> Unit
 ) {
     FlagSecureEffect()
     val context = LocalContext.current
@@ -134,6 +135,9 @@ fun SecuritySettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onRestartMesh, shape = RoundedCornerShape(12.dp)) {
                             Text("Reconnect Mesh")
+                        }
+                        OutlinedButton(onClick = onOpenLogs, shape = RoundedCornerShape(12.dp)) {
+                            Text("View Logs")
                         }
                         if (!ignoringBattery) {
                             Button(

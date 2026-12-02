@@ -69,6 +69,9 @@ class DuplexSession(
                     payload = payload
                 )
                 BinaryFrameCodec.writeFrame(transport.outputStream, frame, keys.txKey)
+                if (type != FrameType.HEARTBEAT) {
+                    AuditLogger.traffic("DuplexTx", "Sent ${type.name} (${payload.size}B) to ${peerId.take(8)}")
+                }
             }
         } catch (t: Throwable) {
             if (isOpen) AuditLogger.w("DuplexSession", "Write loop error", t)
@@ -82,10 +85,13 @@ class DuplexSession(
                 val frame = BinaryFrameCodec.readFrame(transport.inputStream, keys.rxKey)
                 val prev = lastRxSeq.get()
                 if (frame.sequenceNumber <= prev) {
-                    // Duplicate or replayed sequence number; drop silently.
+                    AuditLogger.security("ReplayGuard", "Dropped duplicate/replayed seq ${frame.sequenceNumber} from ${peerId.take(8)}")
                     continue
                 }
                 lastRxSeq.set(frame.sequenceNumber)
+                if (frame.type != FrameType.HEARTBEAT) {
+                    AuditLogger.traffic("DuplexRx", "Received ${frame.type.name} (${frame.payload.size}B) from ${peerId.take(8)}")
+                }
 
                 when (frame.type) {
                     FrameType.HEARTBEAT -> {

@@ -103,8 +103,10 @@ class TorManager @Inject constructor(
         val percent = progressMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0
         val summary = summaryMatch?.groupValues?.get(1) ?: "Connecting to Tor"
         _bootstrapState.value = if (percent >= 100) {
+            AuditLogger.tor("TorManager", "Tor bootstrap ready (100%)")
             TorBootstrapState.Ready
         } else {
+            AuditLogger.tor("TorManager", "Bootstrap $percent%: $summary")
             TorBootstrapState.Bootstrapping(percent, summary)
         }
     }
