@@ -2,6 +2,7 @@ package io.github.tuhinsu.onyra
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
@@ -82,6 +83,18 @@ class MainActivity : ComponentActivity() {
 
                 val currentPeer = selectedPeer?.let { sel ->
                     peers.firstOrNull { it.peerId == sel.peerId } ?: sel
+                }
+
+                // Handle Android hardware & gesture back navigation cleanly
+                BackHandler(enabled = currentPeer != null || activeTab != OnyraTab.CHATS) {
+                    when {
+                        currentPeer != null && showPeerDetails -> showPeerDetails = false
+                        currentPeer != null -> {
+                            selectedPeer = null
+                            showPeerDetails = false
+                        }
+                        activeTab != OnyraTab.CHATS -> activeTab = OnyraTab.CHATS
+                    }
                 }
 
                 if (currentPeer != null && activeTab == OnyraTab.CHATS) {
