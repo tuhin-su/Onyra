@@ -152,6 +152,8 @@ class LanShareManager @Inject constructor() {
         return normalized
     }
 
+    fun isEnabledForPeer(peerId: String): Boolean = _configs.value[peerId]?.enabled == true
+
     suspend fun sendOfferToPeer(peerId: String) {
         val cfg = _configs.value[peerId] ?: return
         val targets = parseTargetTokens(cfg.sharedTargetsRaw)
@@ -170,8 +172,9 @@ class LanShareManager @Inject constructor() {
                 aesKeyBase64 = tempKey?.let { IdentityCrypto.encodeBase64(it) }
             )
         )
-        val bytes = json.encodeToString(msg).toByteArray(Charsets.UTF_8)
-        frameSender?.invoke(peerId, FrameType.LAN_SHARE_CONTROL, bytes)
+        val jsonBytes = json.encodeToString(msg).toByteArray(Charsets.UTF_8)
+        val bytes = CONTROL_PREFIX + jsonBytes
+        frameSender?.invoke(peerId, FrameType.DATA, bytes)
     }
 
     fun onPeerDisconnected(peerId: String) {
@@ -203,34 +206,48 @@ class LanShareManager @Inject constructor() {
     }
 
     fun handleInboundFrame(peerId: String, type: FrameType, payload: ByteArray) {
-        when (type) {
-            FrameType.LAN_SHARE_CONTROL -> {
+        when {
+            type == FrameType.LAN_SHARE_CONTROL -> {
                 val msg = runCatching {
                     json.decodeFromString<LanShareControlMsg>(String(payload, Charsets.UTF_8))
                 }.getOrNull() ?: return
                 handleControl(peerId, msg)
             }
-            FrameType.LAN_SHARE_DATA -> {
-                if (payload.size <= 36) return
-                val streamIdBytes = payload.copyOfRange(0, 36)
-                val streamId = String(streamIdBytes, Charsets.US_ASCII)
-                val entry = streams[streamId] ?: return
-                val rawBody = payload.copyOfRange(36, payload.size)
-                val aesKey = inboundAesKeys[peerId] ?: outboundAesKeys[peerId]
-                val data = if (aesKey != null) {
-                    runCatching { decryptAesGcm(aesKey, rawBody, streamIdBytes) }.getOrNull() ?: return
-                } else {
-                    rawBody
-                }
-                if (entry.writeChannel.trySend(data).isFailure) {
-                    // Apply backpressure on IO scope if channel buffer is full
-                    scope.launch {
-                        runCatching { entry.writeChannel.send(data) }
-                            .onFailure { closeStream(peerId, streamId) }
-                    }
-                }
+            type == FrameType.DATA && hasPrefix(payload, CONTROL_PREFIX) -> {
+                val jsonBody = payload.copyOfRange(CONTROL_PREFIX.size, payload.size)
+                val msg = runCatching {
+                    json.decodeFromString<LanShareControlMsg>(String(jsonBody, Charsets.UTF_8))
+                }.getOrNull() ?: return
+                handleControl(peerId, msg)
+            }
+            type == FrameType.LAN_SHARE_DATA -> {
+                handleInboundData(peerId, payload)
+            }
+            type == FrameType.DATA && hasPrefix(payload, DATA_PREFIX) -> {
+                handleInboundData(peerId, payload.copyOfRange(DATA_PREFIX.size, payload.size))
             }
             else -> Unit
+        }
+    }
+
+    private fun handleInboundData(peerId: String, payload: ByteArray) {
+        if (payload.size <= 36) return
+        val streamIdBytes = payload.copyOfRange(0, 36)
+        val streamId = String(streamIdBytes, Charsets.US_ASCII)
+        val entry = streams[streamId] ?: return
+        val rawBody = payload.copyOfRange(36, payload.size)
+        val aesKey = inboundAesKeys[peerId] ?: outboundAesKeys[peerId]
+        val data = if (aesKey != null) {
+            runCatching { decryptAesGcm(aesKey, rawBody, streamIdBytes) }.getOrNull() ?: return
+        } else {
+            rawBody
+        }
+        if (entry.writeChannel.trySend(data).isFailure) {
+            // Apply backpressure on IO scope if channel buffer is full
+            scope.launch {
+                runCatching { entry.writeChannel.send(data) }
+                    .onFailure { closeStream(peerId, streamId) }
+            }
         }
     }
 
@@ -529,11 +546,12 @@ class LanShareManager @Inject constructor() {
                 } else {
                     readBuf.copyOf(n)
                 }
-                val packet = ByteArray(36 + body.size)
-                System.arraycopy(idBytes, 0, packet, 0, 36)
-                System.arraycopy(body, 0, packet, 36, body.size)
+                val packet = ByteArray(DATA_PREFIX.size + 36 + body.size)
+                System.arraycopy(DATA_PREFIX, 0, packet, 0, DATA_PREFIX.size)
+                System.arraycopy(idBytes, 0, packet, DATA_PREFIX.size, 36)
+                System.arraycopy(body, 0, packet, DATA_PREFIX.size + 36, body.size)
                 val sender = frameSender ?: break
-                if (!sender(peerId, FrameType.LAN_SHARE_DATA, packet)) break
+                if (!sender(peerId, FrameType.DATA, packet)) break
             }
         } catch (_: Throwable) {
         } finally {
@@ -547,15 +565,29 @@ class LanShareManager @Inject constructor() {
     }
 
     private fun sendControl(peerId: String, msg: LanShareControlMsg) {
-        val bytes = json.encodeToString(msg).toByteArray(Charsets.UTF_8)
+        val jsonBytes = json.encodeToString(msg).toByteArray(Charsets.UTF_8)
+        val bytes = CONTROL_PREFIX + jsonBytes
         scope.launch {
-            frameSender?.invoke(peerId, FrameType.LAN_SHARE_CONTROL, bytes)
+            frameSender?.invoke(peerId, FrameType.DATA, bytes)
         }
     }
 
     companion object {
         private const val CHUNK_SIZE = 16 * 1024
         private const val MAX_CONCURRENT_STREAMS = 32
+        val CONTROL_PREFIX = "ONYRA_LSC:".toByteArray(Charsets.US_ASCII)
+        val DATA_PREFIX = "ONYRA_LSD:".toByteArray(Charsets.US_ASCII)
+
+        fun isLanSharePayload(payload: ByteArray): Boolean =
+            hasPrefix(payload, CONTROL_PREFIX) || hasPrefix(payload, DATA_PREFIX)
+
+        private fun hasPrefix(payload: ByteArray, prefix: ByteArray): Boolean {
+            if (payload.size < prefix.size) return false
+            for (i in prefix.indices) {
+                if (payload[i] != prefix[i]) return false
+            }
+            return true
+        }
 
         fun encryptAesGcm(
             key: ByteArray,

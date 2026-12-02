@@ -405,8 +405,13 @@ class ConnectionManager @Inject constructor(
         sessionObserverJobs[session]?.cancel()
         sessionObserverJobs[session] = scope.launch {
             session.inboundFrames.collect { frame ->
-                if (frame.type == FrameType.LAN_SHARE_CONTROL || frame.type == FrameType.LAN_SHARE_DATA) {
-                    lanShareManager.handleInboundFrame(session.peerId, frame.type, frame.payload)
+                val isLanShare = frame.type == FrameType.LAN_SHARE_CONTROL ||
+                    frame.type == FrameType.LAN_SHARE_DATA ||
+                    (frame.type == FrameType.DATA && LanShareManager.isLanSharePayload(frame.payload))
+                if (isLanShare) {
+                    runCatching {
+                        lanShareManager.handleInboundFrame(session.peerId, frame.type, frame.payload)
+                    }
                 } else {
                     _incomingMessages.emit(IncomingPeerMessage(session.peerId, frame))
                 }
@@ -427,6 +432,8 @@ class ConnectionManager @Inject constructor(
             )
         )
         peerRepository.updateLastSeen(peerId, now)
-        lanShareManager.sendOfferToPeer(peerId)
+        if (lanShareManager.isEnabledForPeer(peerId)) {
+            lanShareManager.sendOfferToPeer(peerId)
+        }
     }
 }
