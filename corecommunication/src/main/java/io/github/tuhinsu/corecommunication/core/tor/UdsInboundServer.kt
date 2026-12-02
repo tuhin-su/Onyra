@@ -67,7 +67,7 @@ class UdsInboundServer @Inject constructor() {
     }
 }
 
-private class TcpSocketTransport(private val socket: Socket) : StreamTransport {
+class TcpSocketTransport(private val socket: Socket) : StreamTransport {
     override val inputStream: InputStream = socket.getInputStream()
     override val outputStream: OutputStream = socket.getOutputStream()
     override fun close() = socket.close()

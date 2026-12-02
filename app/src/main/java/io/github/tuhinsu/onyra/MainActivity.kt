@@ -102,6 +102,7 @@ class MainActivity : ComponentActivity() {
 
             QRMeshTheme(themeMode = themeMode) {
                 val torState by vm.torState.collectAsStateWithLifecycle()
+                val enabledModes by vm.enabledModes.collectAsStateWithLifecycle()
                 val backgroundMeshEnabled by vm.backgroundMeshEnabled.collectAsStateWithLifecycle()
                 val localIdentity by vm.localIdentity.collectAsStateWithLifecycle()
                 val peers by vm.trustedPeers.collectAsStateWithLifecycle()
@@ -369,6 +370,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     OnyraTab.PAIR -> QrPairingScreen(
                                         torState = torState,
+                                        enabledModes = enabledModes,
                                         descriptorStatus = descriptorStatus,
                                         qrPayload = qrPayload,
                                         qrExpiresAt = qrExpiresAt,
@@ -376,6 +378,7 @@ class MainActivity : ComponentActivity() {
                                         pairingProgress = pairingProgress,
                                         pairingError = pairingError,
                                         scannedCandidate = scannedCandidate,
+                                        onToggleMode = vm::toggleTransportMode,
                                         onStartMesh = vm::startService,
                                         onGenerateQr = vm::generateQrInvitation,
                                         onQrScanned = vm::onQrScanned,

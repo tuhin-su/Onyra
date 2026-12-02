@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.security.AuditLogger
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
 import io.github.tuhinsu.corecommunication.data.db.entity.KeyVersionEntity
@@ -68,6 +69,7 @@ class MainViewModel @Inject constructor(
 ) : ViewModel() {
 
     val torState: StateFlow<TorBootstrapState> = connectionManager.torState
+    val enabledModes: StateFlow<Set<TransportMode>> = connectionManager.enabledModes
     val connectedPeerIds: StateFlow<Set<String>> = connectionManager.connectedPeerIds
     val communicationQueueItems: StateFlow<List<CommQueueItem>> = communicationQueue.items
     val queuedMessageCount: StateFlow<Int> = messagingManager.observeQueuedCount()
@@ -173,16 +175,32 @@ class MainViewModel @Inject constructor(
         _themeMode.value = mode
     }
 
-    fun generateQrInvitation() {
-        if (torState.value !is TorBootstrapState.Ready) {
-            _qrPayload.value = null
-            _qrExpiresAt.value = 0L
-            _statusBanner.value = "Waiting for Tor to finish connecting before creating QR"
+    fun toggleTransportMode(mode: TransportMode) {
+        val current = enabledModes.value
+        val next = if (mode in current) current - mode else current + mode
+        if (next.isEmpty()) {
+            _statusBanner.value = "Select at least one mode (Tor, LAN, or P2P)"
             return
         }
+        connectionManager.setTransportModes(next)
+        _qrPayload.value = null
+        _qrExpiresAt.value = 0L
+        _pairingError.value = null
+        generateQrInvitation()
+    }
+
+    fun generateQrInvitation() {
+        val modes = enabledModes.value
+        if (TransportMode.TOR in modes && torState.value !is TorBootstrapState.Ready) {
+            _qrPayload.value = null
+            _qrExpiresAt.value = 0L
+            _pairingError.value = "Tor is still connecting. Wait for Tor Ready or switch to LAN / P2P mode."
+            return
+        }
+        _pairingError.value = null
         viewModelScope.launch {
             _isGeneratingQr.value = true
-            runCatching { pairingManager.createPairingInvitation() }
+            runCatching { connectionManager.createModeBasedQrInvitation() }
                 .onSuccess {
                     _qrPayload.value = it.rawJson
                     _qrExpiresAt.value = it.expiresAt
@@ -190,6 +208,7 @@ class MainViewModel @Inject constructor(
                 .onFailure {
                     _qrPayload.value = null
                     _qrExpiresAt.value = 0L
+                    _pairingError.value = it.message ?: "QR generation failed"
                     _statusBanner.value = "QR generation failed: ${it.message}"
                 }
             _isGeneratingQr.value = false
@@ -210,7 +229,7 @@ class MainViewModel @Inject constructor(
         _pairingProgress.value = "Starting Tor pairing…"
         viewModelScope.launch {
             runCatching {
-                pairingManager.confirmAndTrustPeer(candidate, displayName) { step ->
+                connectionManager.confirmAndTrustWithModes(candidate, displayName) { step ->
                     _pairingProgress.value = step
                 }
             }

@@ -1,6 +1,8 @@
 package io.github.tuhinsu.corecommunication.domain
 
 import io.github.tuhinsu.corecommunication.core.crypto.IdentityCrypto
+import io.github.tuhinsu.corecommunication.core.network.LocalNetworkResolver
+import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.protocol.BinaryFrame
 import io.github.tuhinsu.corecommunication.core.protocol.BinaryFrameCodec
 import io.github.tuhinsu.corecommunication.core.protocol.FrameType
@@ -9,6 +11,8 @@ import io.github.tuhinsu.corecommunication.core.security.ReplayCache
 import io.github.tuhinsu.corecommunication.core.tor.LocalSocketTransport
 import io.github.tuhinsu.corecommunication.core.tor.OnionServiceManager
 import io.github.tuhinsu.corecommunication.core.tor.Socks5UdsConnector
+import io.github.tuhinsu.corecommunication.core.tor.StreamTransport
+import io.github.tuhinsu.corecommunication.core.tor.TcpSocketTransport
 import io.github.tuhinsu.corecommunication.data.db.entity.KeyStatus
 import io.github.tuhinsu.corecommunication.data.db.entity.KeyType
 import io.github.tuhinsu.corecommunication.data.db.entity.KeyVersionEntity
@@ -62,21 +66,55 @@ class PairingManager @Inject constructor(
     val pendingInboundPairing: StateFlow<InboundPairingRequest?> = _pendingInboundPairing.asStateFlow()
 
     /**
-     * Generates a signed QR pairing invitation using an ephemeral v3 onion service.
+     * Generates a signed QR pairing invitation for the selected transport modes (TOR, LAN, P2P).
+     * Throws a descriptive exception if a selected mode has no active endpoint.
      */
-    suspend fun createPairingInvitation(ttlMillis: Long = 15 * 60_000L): GeneratedQrInvitation {
+    suspend fun createPairingInvitation(
+        enabledModes: Set<TransportMode> = setOf(TransportMode.TOR),
+        directPort: Int? = null,
+        ttlMillis: Long = 15 * 60_000L
+    ): GeneratedQrInvitation {
+        require(enabledModes.isNotEmpty()) { "Select at least one mode (Tor, LAN, or P2P)" }
         val identity = identityManager.getOrCreateIdentity()
-        val onion = onionServiceManager.createEphemeralPairingService()
+
+        val onionAddr = if (TransportMode.TOR in enabledModes) {
+            onionServiceManager.createEphemeralPairingService().onionAddress
+        } else {
+            ""
+        }
+
+        val lanEndpoint = if (TransportMode.LAN in enabledModes) {
+            val port = directPort ?: throw IllegalStateException("Direct LAN listener is not active")
+            val ip = LocalNetworkResolver.findIpv4ForMode(TransportMode.LAN)
+                ?: throw IllegalStateException("LAN mode failed: no Wi-Fi/Ethernet IPv4 address found")
+            "$ip:$port"
+        } else {
+            null
+        }
+
+        val p2pEndpoint = if (TransportMode.P2P in enabledModes) {
+            val port = directPort ?: throw IllegalStateException("Direct P2P listener is not active")
+            val ip = LocalNetworkResolver.findIpv4ForMode(TransportMode.P2P)
+                ?: throw IllegalStateException("P2P mode failed: no Wi-Fi Direct / P2P IP address found")
+            "$ip:$port"
+        } else {
+            null
+        }
+
         val expiresAt = System.currentTimeMillis() + ttlMillis
         activePairingExpiresAt = expiresAt
+        val modeNames = enabledModes.map { it.name }.sorted()
         val unsigned = PairingInvitation(
             deviceId = identity.deviceId,
             identityPublicKey = identity.publicKeyBase64,
-            onionAddress = onion.onionAddress,
+            onionAddress = onionAddr,
             serviceKeyVersion = 1,
             nonce = IdentityCrypto.randomNonceBase64(),
             expiresAt = expiresAt,
-            signature = ""
+            signature = "",
+            modes = modeNames,
+            lanEndpoint = lanEndpoint,
+            p2pEndpoint = p2pEndpoint
         )
         val sig = identityManager.signWithDeviceIdentity(unsigned.canonicalSigningBytes())
         val signed = unsigned.copy(signature = IdentityCrypto.encodeBase64(sig))
@@ -100,7 +138,11 @@ class PairingManager @Inject constructor(
         }
         val invite = json.decodeFromString<PairingInvitation>(rawJson)
         require(invite.protocol == "qrmesh" && invite.version == 1) { "Unsupported pairing protocol" }
-        require(invite.onionAddress.endsWith(".onion")) { "Invalid onion address" }
+        require(
+            invite.onionAddress.endsWith(".onion") ||
+                !invite.lanEndpoint.isNullOrBlank() ||
+                !invite.p2pEndpoint.isNullOrBlank()
+        ) { "QR contains no valid Tor, LAN, or P2P endpoint" }
         if (!replayCache.acceptIfFresh(invite.nonce, invite.expiresAt)) {
             AuditLogger.security("PairingGuard", "Blocked expired or replayed QR invitation")
             throw IllegalArgumentException("Invitation expired or replayed")
@@ -136,6 +178,8 @@ class PairingManager @Inject constructor(
     suspend fun confirmAndTrustPeer(
         candidate: VerifiedPairingCandidate,
         displayName: String,
+        enabledModes: Set<TransportMode> = setOf(TransportMode.TOR),
+        localDirectPort: Int? = null,
         onProgress: (String) -> Unit = {}
     ): PeerEntity {
         val invite = candidate.invitation
@@ -144,51 +188,90 @@ class PairingManager @Inject constructor(
             AuditLogger.security("PairingGuard", "Blocked self-pairing QR attempt")
             throw IllegalArgumentException("Cannot pair with your own device")
         }
-        onProgress("Creating your per-contact Tor v3 onion service…")
-        val myPeerOnion = onionServiceManager.provisionRawPeerOnion(invite.deviceId, 1)
+        val canUseTor = invite.onionAddress.endsWith(".onion") && TransportMode.TOR in enabledModes
+        val canUseLan = !invite.lanEndpoint.isNullOrBlank() && TransportMode.LAN in enabledModes
+        val canUseP2p = !invite.p2pEndpoint.isNullOrBlank() && TransportMode.P2P in enabledModes
+        if (!canUseTor && !canUseLan && !canUseP2p) {
+            throw IllegalStateException(
+                "Mode mismatch: QR supports ${invite.modes.joinToString("/")}, but none of those modes are enabled."
+            )
+        }
+
+        val myPeerOnion = if (canUseTor) {
+            onProgress("Creating your per-contact Tor v3 onion service…")
+            onionServiceManager.provisionRawPeerOnion(invite.deviceId, 1)
+        } else {
+            null
+        }
+        val myLanEndpoint = if (canUseLan && localDirectPort != null) {
+            LocalNetworkResolver.findIpv4ForMode(TransportMode.LAN)?.let { "$it:$localDirectPort" }
+        } else null
+        val myP2pEndpoint = if (canUseP2p && localDirectPort != null) {
+            LocalNetworkResolver.findIpv4ForMode(TransportMode.P2P)?.let { "$it:$localDirectPort" }
+        } else null
 
         val requestUnsigned = PairingInvitation(
             deviceId = localIdentity.deviceId,
             identityPublicKey = localIdentity.publicKeyBase64,
-            onionAddress = myPeerOnion.onionAddress,
+            onionAddress = myPeerOnion?.onionAddress.orEmpty(),
             serviceKeyVersion = 1,
             nonce = IdentityCrypto.randomNonceBase64(),
             expiresAt = System.currentTimeMillis() + 5 * 60_000L,
-            signature = ""
+            signature = "",
+            modes = enabledModes.map { it.name }.sorted(),
+            lanEndpoint = myLanEndpoint,
+            p2pEndpoint = myP2pEndpoint
         )
         val reqSig = identityManager.signWithDeviceIdentity(requestUnsigned.canonicalSigningBytes())
         val reqJson = json.encodeToString(
             requestUnsigned.copy(signature = IdentityCrypto.encodeBase64(reqSig))
         ).toByteArray(Charsets.UTF_8)
 
-        val acceptedPeerOnion = try {
-            var lastErr: Throwable? = null
-            var connectedSocket: android.net.LocalSocket? = null
+        val modeErrors = mutableListOf<String>()
+        var streamTransport: StreamTransport? = null
+
+        if (canUseLan) {
+            onProgress("Connecting over LAN (${invite.lanEndpoint})…")
+            runCatching { LocalNetworkResolver.connectDirectTcp(invite.lanEndpoint!!) }
+                .onSuccess { streamTransport = TcpSocketTransport(it) }
+                .onFailure { modeErrors += "LAN: ${it.message}" }
+        }
+        if (streamTransport == null && canUseP2p) {
+            onProgress("Connecting over P2P (${invite.p2pEndpoint})…")
+            runCatching { LocalNetworkResolver.connectDirectTcp(invite.p2pEndpoint!!) }
+                .onSuccess { streamTransport = TcpSocketTransport(it) }
+                .onFailure { modeErrors += "P2P: ${it.message}" }
+        }
+        if (streamTransport == null && canUseTor) {
             for (attempt in 1..2) {
                 onProgress("Building Tor circuit (attempt $attempt/2)…")
                 try {
-                    connectedSocket = socksConnector.connectOnion(
+                    val sock = socksConnector.connectOnion(
                         onionAddress = invite.onionAddress,
                         port = OnionServiceManager.VIRTUAL_PORT,
                         isolationKey = invite.deviceId,
                         connectTimeoutMs = 60_000,
                         readTimeoutAfterConnectMs = 75_000
                     )
+                    streamTransport = LocalSocketTransport(sock)
                     break
                 } catch (t: Throwable) {
-                    lastErr = t
+                    modeErrors += "Tor #$attempt: ${t.message}"
                     AuditLogger.security("PairingSock", "Tor SOCKS attempt $attempt/2 failed", t)
                     if (attempt < 2) {
-                        onProgress("Retrying Tor circuit (2/2)… (${t.message})")
+                        onProgress("Retrying Tor circuit (2/2)…")
                         delay(3_000L)
                     }
                 }
             }
-            val socket = connectedSocket ?: throw IllegalStateException(
-                "Could not reach peer over Tor (${lastErr?.message ?: "SOCKS error"}). Keep both phones on Tor Ready and QR screen open."
+        }
+
+        val acceptedPeerOnion = try {
+            val activeTransport = streamTransport ?: throw IllegalStateException(
+                "All enabled modes failed (${modeErrors.joinToString("; ")})"
             )
             onProgress("Connected! Waiting for peer to tap Accept…")
-            LocalSocketTransport(socket).use { transport ->
+            activeTransport.use { transport ->
                 val reqFrame = BinaryFrame(
                     type = FrameType.PAIRING_REQUEST,
                     sessionId = ByteArray(16),
@@ -202,7 +285,7 @@ class PairingManager @Inject constructor(
                     FrameType.PAIRING_ACCEPT -> {
                         val accepted = validateScannedInvitation(String(reply.payload, Charsets.UTF_8))
                         require(accepted.invitation.deviceId == invite.deviceId) { "Peer identity mismatch" }
-                        accepted.invitation.onionAddress
+                        accepted.invitation.onionAddress.ifBlank { invite.onionAddress }
                     }
                     FrameType.PAIRING_REJECT -> {
                         AuditLogger.security("PairingGuard", "Peer rejected pairing or QR code expired")
@@ -212,7 +295,9 @@ class PairingManager @Inject constructor(
                 }
             }
         } catch (t: Throwable) {
-            onionServiceManager.retireOnionService(myPeerOnion.serviceId, invite.deviceId, 1)
+            if (myPeerOnion != null) {
+                runCatching { onionServiceManager.retireOnionService(myPeerOnion.serviceId, invite.deviceId, 1) }
+            }
             throw t
         }
 
@@ -225,7 +310,9 @@ class PairingManager @Inject constructor(
             serviceKeyVersion = 1
         )
         // Persist OnionServiceEntity AFTER PeerEntity exists to satisfy foreign key
-        peerRepository.upsertOnionService(myPeerOnion)
+        if (myPeerOnion != null) {
+            peerRepository.upsertOnionService(myPeerOnion)
+        }
         return peer
     }
 

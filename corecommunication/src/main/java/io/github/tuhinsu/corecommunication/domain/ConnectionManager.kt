@@ -3,6 +3,8 @@ package io.github.tuhinsu.corecommunication.domain
 import io.github.tuhinsu.corecommunication.core.crypto.IdentityCrypto
 import io.github.tuhinsu.corecommunication.core.crypto.KeystoreManager
 import io.github.tuhinsu.corecommunication.core.crypto.SessionCrypto
+import io.github.tuhinsu.corecommunication.core.network.DirectInboundServer
+import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.protocol.BinaryFrame
 import io.github.tuhinsu.corecommunication.core.protocol.BinaryFrameCodec
 import io.github.tuhinsu.corecommunication.core.protocol.DuplexSession
@@ -47,6 +49,7 @@ class ConnectionManager @Inject constructor(
     private val onionServiceManager: OnionServiceManager,
     private val socksConnector: Socks5UdsConnector,
     private val inboundServer: UdsInboundServer,
+    private val directInboundServer: DirectInboundServer,
     private val peerRepository: PeerRepository,
     private val sessionRepository: SessionRepository
 ) {
@@ -55,6 +58,41 @@ class ConnectionManager @Inject constructor(
 
     val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
     val pairingDescriptorStatus: StateFlow<String> = onionServiceManager.pairingDescriptorStatus
+
+    private val _enabledModes = MutableStateFlow(setOf(TransportMode.TOR))
+    val enabledModes: StateFlow<Set<TransportMode>> = _enabledModes.asStateFlow()
+
+    fun setTransportModes(modes: Set<TransportMode>) {
+        require(modes.isNotEmpty()) { "Select at least one transport mode" }
+        _enabledModes.value = modes
+        if (TransportMode.LAN in modes || TransportMode.P2P in modes) {
+            directInboundServer.ensureStarted { transport -> handleInboundTransport(transport) }
+        } else {
+            directInboundServer.stop()
+        }
+    }
+
+    suspend fun createModeBasedQrInvitation(): GeneratedQrInvitation {
+        val modes = _enabledModes.value
+        val directPort = if (TransportMode.LAN in modes || TransportMode.P2P in modes) {
+            directInboundServer.ensureStarted { transport -> handleInboundTransport(transport) }
+        } else null
+        return pairingManager.createPairingInvitation(enabledModes = modes, directPort = directPort)
+    }
+
+    suspend fun confirmAndTrustWithModes(
+        candidate: VerifiedPairingCandidate,
+        displayName: String,
+        onProgress: (String) -> Unit
+    ) = pairingManager.confirmAndTrustPeer(
+        candidate = candidate,
+        displayName = displayName,
+        enabledModes = _enabledModes.value,
+        localDirectPort = if (TransportMode.LAN in _enabledModes.value || TransportMode.P2P in _enabledModes.value) {
+            directInboundServer.ensureStarted { transport -> handleInboundTransport(transport) }
+        } else null,
+        onProgress = onProgress
+    )
 
     private val _connectedPeerIds = MutableStateFlow<Set<String>>(emptySet())
     val connectedPeerIds: StateFlow<Set<String>> = _connectedPeerIds.asStateFlow()
@@ -91,6 +129,7 @@ class ConnectionManager @Inject constructor(
 
     fun stopAll() {
         inboundServer.stop()
+        directInboundServer.stop()
         activeSessions.values.forEach { it.close() }
         activeSessions.clear()
         _connectedPeerIds.value = emptySet()

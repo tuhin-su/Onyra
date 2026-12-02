@@ -39,6 +39,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -80,6 +82,7 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
 import io.github.tuhinsu.corecommunication.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.R
@@ -106,6 +109,7 @@ fun FlagSecureEffect() {
 @Composable
 fun QrPairingScreen(
     torState: TorBootstrapState,
+    enabledModes: Set<TransportMode> = setOf(TransportMode.TOR),
     descriptorStatus: String,
     qrPayload: String?,
     qrExpiresAt: Long,
@@ -113,6 +117,7 @@ fun QrPairingScreen(
     pairingProgress: String?,
     pairingError: String?,
     scannedCandidate: VerifiedPairingCandidate?,
+    onToggleMode: (TransportMode) -> Unit = {},
     onStartMesh: () -> Unit,
     onGenerateQr: () -> Unit,
     onQrScanned: (String) -> Unit,
@@ -134,11 +139,13 @@ fun QrPairingScreen(
     }
 
     val isTorReady = torState is TorBootstrapState.Ready
+    val requiresTor = TransportMode.TOR in enabledModes
+    val canOperate = isTorReady || !requiresTor
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // Auto-generate QR once Tor becomes Ready (never show QR before ready to connect)
-    LaunchedEffect(isTorReady, showScanner, qrPayload) {
-        if (isTorReady && !showScanner && qrPayload == null && !isGeneratingQr) {
+    // Auto-generate QR once ready for the selected modes (never show QR before ready to connect)
+    LaunchedEffect(canOperate, enabledModes, showScanner, qrPayload) {
+        if (canOperate && !showScanner && qrPayload == null && !isGeneratingQr && pairingError == null) {
             onGenerateQr()
         }
     }
@@ -183,13 +190,13 @@ fun QrPairingScreen(
             ) {
                 if (!showScanner) {
                     Button(
-                        onClick = { showScanner = false; if (isTorReady) onGenerateQr() },
+                        onClick = { showScanner = false; if (canOperate) onGenerateQr() },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) { Text("Show My QR") }
                 } else {
                     FilledTonalButton(
-                        onClick = { showScanner = false; if (isTorReady) onGenerateQr() },
+                        onClick = { showScanner = false; if (canOperate) onGenerateQr() },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) { Text("Show My QR") }
@@ -212,6 +219,39 @@ fun QrPairingScreen(
                         modifier = Modifier.weight(1f)
                     ) { Text("Scan Peer QR") }
                 }
+            }
+        }
+
+        // Multi-mode selector (Tor / LAN / P2P) — QR updates dynamically for selected modes
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TransportMode.entries.forEach { mode ->
+                    val selected = mode in enabledModes
+                    FilterChip(
+                        selected = selected,
+                        onClick = { onToggleMode(mode) },
+                        label = { Text(mode.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
+            }
+            if (TransportMode.LAN in enabledModes || TransportMode.P2P in enabledModes) {
+                Text(
+                    "LAN/P2P mode reveals your local IP to this peer (faster local link).",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    textAlign = TextAlign.Center
+                )
             }
         }
 
@@ -267,7 +307,7 @@ fun QrPairingScreen(
             }
         }
 
-        if (!isTorReady) {
+        if (!canOperate) {
             // Do NOT show or allow QR pairing until Tor is fully ready to connect
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -393,7 +433,7 @@ fun QrPairingScreen(
                                 color = OnyraGradientStart.copy(alpha = 0.12f)
                             ) {
                                 Text(
-                                    "ONYRA • TOR V3",
+                                    "ONYRA • ${enabledModes.joinToString(" + ") { it.label.uppercase() }}",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.Bold,
                                     color = OnyraGradientStart,
@@ -432,7 +472,7 @@ fun QrPairingScreen(
             }
         }
 
-        if (showScanner && hasCameraPerm && isTorReady) {
+        if (showScanner && hasCameraPerm && canOperate) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
