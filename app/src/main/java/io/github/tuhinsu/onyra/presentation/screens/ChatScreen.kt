@@ -57,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.onyra.data.db.entity.MessageStatus
 import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
+import io.github.tuhinsu.onyra.domain.CommQueueItem
+import io.github.tuhinsu.onyra.domain.CommQueueStatus
 import io.github.tuhinsu.onyra.presentation.ChatMessage
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
@@ -71,6 +73,7 @@ fun ChatScreen(
     peer: PeerEntity,
     isOnline: Boolean,
     messages: List<ChatMessage>,
+    commQueueItem: CommQueueItem? = null,
     showBackButton: Boolean = true,
     onSendMessage: (String) -> Unit,
     onConnectNow: () -> Unit,
@@ -112,8 +115,20 @@ fun ChatScreen(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val queuedCount = messages.count { it.isOutgoing && (it.status == MessageStatus.QUEUED || it.status == MessageStatus.SENDING) }
+                            val subtitle = when {
+                                isOnline -> "Tor v3 encrypted • online"
+                                commQueueItem?.status == CommQueueStatus.CONNECTING -> "Dialing Tor v3 (attempt #${commQueueItem.attempts})…"
+                                commQueueItem?.status == CommQueueStatus.WAITING_FOR_TOR -> "Queued • waiting for Tor"
+                                commQueueItem?.status == CommQueueStatus.RETRY_SCHEDULED -> {
+                                    if (queuedCount > 0) "$queuedCount msg queued • retry scheduled (#${commQueueItem.attempts})"
+                                    else "Retry scheduled (#${commQueueItem.attempts})"
+                                }
+                                queuedCount > 0 -> "$queuedCount msg queued • auto-sending via Tor"
+                                else -> "Offline • auto-queues & sends via Tor"
+                            }
                             Text(
-                                if (isOnline) "Tor v3 encrypted • online" else "Offline • auto-queues & sends via Tor",
+                                subtitle,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isOnline) OnyraOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,

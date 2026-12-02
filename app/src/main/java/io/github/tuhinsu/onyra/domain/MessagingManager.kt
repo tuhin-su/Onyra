@@ -62,13 +62,15 @@ object ChatWireCodec {
 @Singleton
 class MessagingManager @Inject constructor(
     private val messageRepository: MessageRepository,
-    private val connectionManager: ConnectionManager
+    private val connectionManager: ConnectionManager,
+    private val communicationQueue: CommunicationQueue
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val peerFlushMutexes = ConcurrentHashMap<String, Mutex>()
     private var previousConnectedPeers: Set<String> = emptySet()
 
     init {
+        recoverAndEnqueuePending()
         observeInboundFrames()
         observePeerConnections()
     }
@@ -77,6 +79,8 @@ class MessagingManager @Inject constructor(
 
     fun observeMessagesForPeer(peerId: String): Flow<List<MessageEntity>> =
         messageRepository.observeForPeer(peerId)
+
+    fun observeQueuedCount(): Flow<Int> = messageRepository.observeQueuedCount()
 
     suspend fun sendMessage(peerId: String, text: String): MessageEntity? {
         val trimmed = text.trim()
@@ -106,6 +110,18 @@ class MessagingManager @Inject constructor(
         flushPendingForPeer(msg.peerId, connectIfOffline = true)
     }
 
+    suspend fun flushAllQueued() {
+        val peers = messageRepository.getPeersWithPendingMessages()
+        peers.forEach { peerId ->
+            if (connectionManager.isPeerConnected(peerId)) {
+                flushPendingForPeer(peerId, connectIfOffline = false)
+            } else {
+                communicationQueue.enqueue(peerId, reason = "manual_flush", immediate = true)
+            }
+        }
+        communicationQueue.retryAllNow()
+    }
+
     suspend fun flushPendingForPeer(peerId: String, connectIfOffline: Boolean = false) {
         val mutex = peerFlushMutexes.getOrPut(peerId) { Mutex() }
         mutex.withLock {
@@ -113,13 +129,10 @@ class MessagingManager @Inject constructor(
             if (pending.isEmpty()) return@withLock
 
             if (!connectionManager.isPeerConnected(peerId)) {
-                if (!connectIfOffline) return@withLock
-                AuditLogger.tor("Messaging", "Auto-connecting to ${peerId.take(8)}… for ${pending.size} queued msg(s)")
-                val connected = runCatching { connectionManager.connectToPeer(peerId) }.isSuccess
-                if (!connected) {
-                    AuditLogger.w("Messaging", "Peer ${peerId.take(8)}… offline; keeping ${pending.size} msg(s) queued")
-                    return@withLock
+                if (connectIfOffline) {
+                    communicationQueue.enqueue(peerId, reason = "outbound_message", immediate = true)
                 }
+                return@withLock
             }
 
             for (msg in pending) {
@@ -131,8 +144,21 @@ class MessagingManager @Inject constructor(
                     AuditLogger.traffic("Messaging", "Tx msg (${msg.text.length}c) to ${peerId.take(8)}…")
                 } else {
                     messageRepository.updateStatus(msg.id, MessageStatus.QUEUED)
+                    communicationQueue.enqueue(peerId, reason = "tx_retry", immediate = true)
                     AuditLogger.w("Messaging", "Tx failed; re-queued msg for ${peerId.take(8)}…")
                     break
+                }
+            }
+        }
+    }
+
+    private fun recoverAndEnqueuePending() {
+        scope.launch {
+            runCatching {
+                messageRepository.recoverStuckSending()
+                val peers = messageRepository.getPeersWithPendingMessages()
+                peers.forEach { peerId ->
+                    communicationQueue.enqueue(peerId, reason = "startup_recovery", immediate = false)
                 }
             }
         }

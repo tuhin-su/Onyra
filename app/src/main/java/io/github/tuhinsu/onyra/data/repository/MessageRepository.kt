@@ -20,6 +20,13 @@ class MessageRepository @Inject constructor(
     suspend fun getPendingForPeer(peerId: String): List<MessageEntity> =
         dao.getPendingForPeer(peerId)
 
+    suspend fun getPeersWithPendingMessages(): List<String> =
+        dao.getPeersWithPendingMessages()
+
+    fun observeQueuedCount(): Flow<Int> = dao.observeQueuedCount()
+
+    suspend fun recoverStuckSending() = dao.recoverStuckSending()
+
     suspend fun insertIfAbsent(message: MessageEntity): Boolean =
         dao.insertIgnore(message) != -1L
 

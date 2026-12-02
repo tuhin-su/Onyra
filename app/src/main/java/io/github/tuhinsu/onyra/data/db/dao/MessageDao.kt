@@ -25,6 +25,22 @@ interface MessageDao {
         statuses: List<MessageStatus> = listOf(MessageStatus.QUEUED, MessageStatus.SENDING)
     ): List<MessageEntity>
 
+    @Query("SELECT DISTINCT peerId FROM messages WHERE isOutgoing = 1 AND status IN (:statuses)")
+    suspend fun getPeersWithPendingMessages(
+        statuses: List<MessageStatus> = listOf(MessageStatus.QUEUED, MessageStatus.SENDING)
+    ): List<String>
+
+    @Query("SELECT COUNT(*) FROM messages WHERE isOutgoing = 1 AND status IN (:statuses)")
+    fun observeQueuedCount(
+        statuses: List<MessageStatus> = listOf(MessageStatus.QUEUED, MessageStatus.SENDING)
+    ): Flow<Int>
+
+    @Query("UPDATE messages SET status = :queued WHERE isOutgoing = 1 AND status = :sending")
+    suspend fun recoverStuckSending(
+        sending: MessageStatus = MessageStatus.SENDING,
+        queued: MessageStatus = MessageStatus.QUEUED
+    )
+
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertIgnore(message: MessageEntity): Long
 

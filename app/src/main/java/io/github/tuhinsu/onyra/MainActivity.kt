@@ -106,6 +106,7 @@ class MainActivity : ComponentActivity() {
                 val scannedCandidate by vm.scannedCandidate.collectAsStateWithLifecycle()
                 val inboundPairing by vm.pendingInboundPairing.collectAsStateWithLifecycle()
                 val messagesByPeer by vm.messagesByPeer.collectAsStateWithLifecycle()
+                val commQueueItems by vm.communicationQueueItems.collectAsStateWithLifecycle()
                 val banner by vm.statusBanner.collectAsStateWithLifecycle()
 
                 var activeTab by remember { mutableStateOf(OnyraTab.CHATS) }
@@ -158,6 +159,7 @@ class MainActivity : ComponentActivity() {
                             peer = currentPeer,
                             isOnline = connectedIds.contains(currentPeer.peerId),
                             messages = messagesByPeer[currentPeer.peerId].orEmpty(),
+                            commQueueItem = commQueueItems.firstOrNull { it.peerId == currentPeer.peerId },
                             showBackButton = true,
                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
                             onConnectNow = { vm.connectPeer(currentPeer.peerId) },
@@ -289,6 +291,7 @@ class MainActivity : ComponentActivity() {
                                                             peer = currentPeer,
                                                             isOnline = connectedIds.contains(currentPeer.peerId),
                                                             messages = messagesByPeer[currentPeer.peerId].orEmpty(),
+                                                            commQueueItem = commQueueItems.firstOrNull { it.peerId == currentPeer.peerId },
                                                             showBackButton = false,
                                                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
                                                             onConnectNow = { vm.connectPeer(currentPeer.peerId) },

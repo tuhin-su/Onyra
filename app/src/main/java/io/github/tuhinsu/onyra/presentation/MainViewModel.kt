@@ -21,6 +21,8 @@ import io.github.tuhinsu.onyra.data.repository.PeerRepository
 import io.github.tuhinsu.onyra.data.repository.RotationRepository
 import io.github.tuhinsu.onyra.domain.ApprovalManager
 import io.github.tuhinsu.onyra.domain.BackupManager
+import io.github.tuhinsu.onyra.domain.CommQueueItem
+import io.github.tuhinsu.onyra.domain.CommunicationQueue
 import io.github.tuhinsu.onyra.domain.ConnectionManager
 import io.github.tuhinsu.onyra.domain.IdentityManager
 import io.github.tuhinsu.onyra.domain.LocalDeviceIdentity
@@ -62,6 +64,7 @@ class MainViewModel @Inject constructor(
     private val rotationRepository: RotationRepository,
     private val pairingManager: PairingManager,
     private val connectionManager: ConnectionManager,
+    private val communicationQueue: CommunicationQueue,
     private val messagingManager: MessagingManager,
     private val rotationManager: RotationManager,
     private val approvalManager: ApprovalManager,
@@ -71,6 +74,9 @@ class MainViewModel @Inject constructor(
 
     val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
     val connectedPeerIds: StateFlow<Set<String>> = connectionManager.connectedPeerIds
+    val communicationQueueItems: StateFlow<List<CommQueueItem>> = communicationQueue.items
+    val queuedMessageCount: StateFlow<Int> = messagingManager.observeQueuedCount()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0)
     val pendingInboundPairing = pairingManager.pendingInboundPairing
     val pairingDescriptorStatus: StateFlow<String> = onionServiceManager.pairingDescriptorStatus
 
@@ -279,10 +285,14 @@ class MainViewModel @Inject constructor(
     }
 
     fun connectPeer(peerId: String) {
+        communicationQueue.enqueue(peerId, reason = "manual_connect", immediate = true)
+        _statusBanner.value = "Queued Tor v3 connection…"
+    }
+
+    fun flushQueues() {
         viewModelScope.launch {
-            runCatching { connectionManager.connectToPeer(peerId) }
-                .onSuccess { _statusBanner.value = "Connected over Tor v3" }
-                .onFailure { _statusBanner.value = "Connect failed: ${it.message}" }
+            messagingManager.flushAllQueued()
+            _statusBanner.value = "Flushing communication & message queues…"
         }
     }
 
