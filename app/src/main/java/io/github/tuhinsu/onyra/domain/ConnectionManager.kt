@@ -39,6 +39,7 @@ data class IncomingPeerMessage(
 @Singleton
 class ConnectionManager @Inject constructor(
     private val identityManager: IdentityManager,
+    private val pairingManager: PairingManager,
     private val socksConnector: Socks5UdsConnector,
     private val inboundServer: UdsInboundServer,
     private val peerRepository: PeerRepository,
@@ -105,6 +106,20 @@ class ConnectionManager @Inject constructor(
         try {
             val localIdentity = identityManager.getOrCreateIdentity()
             val first = BinaryFrameCodec.readFrame(transport.inputStream)
+
+            if (first.type == FrameType.PAIRING_REQUEST) {
+                val (respType, respPayload) = pairingManager.handleInboundPairingRequest(first.payload)
+                val respFrame = BinaryFrame(
+                    type = respType,
+                    sessionId = ByteArray(16),
+                    sequenceNumber = 1L,
+                    payload = respPayload
+                )
+                BinaryFrameCodec.writeFrame(transport.outputStream, respFrame)
+                runCatching { transport.close() }
+                return
+            }
+
             require(first.type == FrameType.HANDSHAKE && first.payload.size >= 64) {
                 "Invalid inbound handshake"
             }

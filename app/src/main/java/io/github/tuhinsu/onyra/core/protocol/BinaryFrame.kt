@@ -18,7 +18,10 @@ enum class FrameType(val code: Byte) {
     ROTATION_APPROVAL(0x07),
     ROTATION_REJECTION(0x08),
     DISCONNECT(0x09),
-    ERROR(0x0A);
+    ERROR(0x0A),
+    PAIRING_REQUEST(0x0B),
+    PAIRING_ACCEPT(0x0C),
+    PAIRING_REJECT(0x0D);
 
     companion object {
         fun fromCode(code: Byte): FrameType =

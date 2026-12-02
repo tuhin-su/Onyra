@@ -2,6 +2,7 @@ package io.github.tuhinsu.onyra
 
 import io.github.tuhinsu.onyra.core.crypto.IdentityCrypto
 import io.github.tuhinsu.onyra.core.protocol.FileTransferCodec
+import io.github.tuhinsu.onyra.core.protocol.FrameType
 import io.github.tuhinsu.onyra.core.security.ReplayCache
 import io.github.tuhinsu.onyra.core.tor.OnionServiceManager
 import io.github.tuhinsu.onyra.core.tor.Socks5UdsConnector
@@ -11,6 +12,7 @@ import io.github.tuhinsu.onyra.domain.IdentityManager
 import io.github.tuhinsu.onyra.domain.PairingManager
 import io.github.tuhinsu.onyra.domain.model.PairingInvitation
 import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertArrayEquals
@@ -93,5 +95,12 @@ class PairingManagerTest {
         assertNotNull(completed)
         assertEquals("payload.bin", completed!!.fileName)
         assertArrayEquals(data, completed.data)
+    }
+
+    @Test
+    fun inboundPairingRequestWhenNoActiveQrReturnsReject() = runTest {
+        val mgr = createManager()
+        val (type, _) = mgr.handleInboundPairingRequest("{}".toByteArray())
+        assertEquals(FrameType.PAIRING_REJECT, type)
     }
 }

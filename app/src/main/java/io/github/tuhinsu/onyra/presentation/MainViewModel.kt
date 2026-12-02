@@ -58,6 +58,7 @@ class MainViewModel @Inject constructor(
 
     val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
     val connectedPeerIds: StateFlow<Set<String>> = connectionManager.connectedPeerIds
+    val pendingInboundPairing = pairingManager.pendingInboundPairing
 
     val trustedPeers: StateFlow<List<PeerEntity>> = peerRepository.observeTrustedPeers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -159,6 +160,11 @@ class MainViewModel @Inject constructor(
 
     fun clearScannedCandidate() {
         _scannedCandidate.value = null
+    }
+
+    fun respondToInboundPairing(accept: Boolean, displayName: String = "") {
+        pairingManager.respondToInboundPairing(accept, displayName)
+        _statusBanner.value = if (accept) "Pairing accepted — connected both ways" else "Pairing request rejected"
     }
 
     fun rotateForContact(peerId: String) {

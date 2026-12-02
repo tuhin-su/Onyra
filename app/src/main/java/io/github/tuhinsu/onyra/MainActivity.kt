@@ -16,11 +16,15 @@ import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SyncLock
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -81,6 +85,7 @@ class MainActivity : ComponentActivity() {
                 val revokedKeys by vm.revokedKeys.collectAsStateWithLifecycle()
                 val qrPayload by vm.qrPayload.collectAsStateWithLifecycle()
                 val scannedCandidate by vm.scannedCandidate.collectAsStateWithLifecycle()
+                val inboundPairing by vm.pendingInboundPairing.collectAsStateWithLifecycle()
                 val messagesByPeer by vm.messagesByPeer.collectAsStateWithLifecycle()
                 val banner by vm.statusBanner.collectAsStateWithLifecycle()
 
@@ -218,6 +223,37 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
+                }
+
+                // Incoming one-way QR pairing approval dialog on the QR-displaying device
+                inboundPairing?.let { req ->
+                    var alias by remember(req.candidate.invitation.deviceId) { mutableStateOf("") }
+                    AlertDialog(
+                        onDismissRequest = { vm.respondToInboundPairing(false) },
+                        title = { Text("Incoming Connection Request") },
+                        text = {
+                            Column {
+                                Text("Device ${req.candidate.invitation.deviceId.take(12)} scanned your QR and wants to connect both ways.")
+                                Text("Fingerprint: ${req.candidate.fingerprint}")
+                                OutlinedTextField(
+                                    value = alias,
+                                    onValueChange = { alias = it },
+                                    label = { Text("Contact Name") },
+                                    singleLine = true
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            Button(onClick = { vm.respondToInboundPairing(true, alias) }) {
+                                Text("Accept & Connect")
+                            }
+                        },
+                        dismissButton = {
+                            OutlinedButton(onClick = { vm.respondToInboundPairing(false) }) {
+                                Text("Reject")
+                            }
+                        }
+                    )
                 }
             }
         }
