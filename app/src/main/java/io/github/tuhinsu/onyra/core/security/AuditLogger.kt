@@ -100,6 +100,8 @@ object AuditLogger {
     }
 
     private fun redactSensitive(input: String): String {
-        return input.replace(Regex("[a-z2-7]{56}\\.onion"), "[redacted.onion]")
+        return input.replace(onionIdRegex) { m -> "${m.value.take(4)}...redacted" }
     }
+
+    private val onionIdRegex = Regex("""[a-z2-7]{56}(?:\.onion)?""")
 }

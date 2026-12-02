@@ -55,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.tuhinsu.onyra.core.util.TimeFormatter
 import io.github.tuhinsu.onyra.data.db.entity.MessageStatus
 import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.domain.CommQueueItem
@@ -63,9 +64,6 @@ import io.github.tuhinsu.onyra.presentation.ChatMessage
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
 import io.github.tuhinsu.onyra.presentation.theme.OnyraOnlineGreen
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -252,7 +250,7 @@ fun ChatScreen(
 @Composable
 private fun MessageBubble(msg: ChatMessage) {
     val timeText = remember(msg.timestamp) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestamp))
+        TimeFormatter.formatHourMinute(msg.timestamp)
     }
     Row(
         modifier = Modifier.fillMaxWidth(),

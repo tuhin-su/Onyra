@@ -38,11 +38,9 @@ import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.onyra.core.security.AuditLogger
 import io.github.tuhinsu.onyra.core.security.LogCategory
 import io.github.tuhinsu.onyra.core.security.LogEntry
+import io.github.tuhinsu.onyra.core.util.TimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -128,7 +126,6 @@ fun LogsScreen(
                     modifier = Modifier.padding(16.dp)
                 )
             } else {
-                val timeFmt = remember { SimpleDateFormat("HH:mm:ss", Locale.getDefault()) }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     items(entries, key = { it.id }) { entry ->
                         val badgeColor = when (entry.category) {
@@ -153,7 +150,7 @@ fun LogsScreen(
                                         color = badgeColor
                                     )
                                     Text(
-                                        timeFmt.format(Date(entry.timestamp)),
+                                        TimeFormatter.formatHourMinuteSecond(entry.timestamp),
                                         style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )

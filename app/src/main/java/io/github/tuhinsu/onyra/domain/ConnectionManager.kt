@@ -12,7 +12,10 @@ import io.github.tuhinsu.onyra.core.tor.LocalSocketTransport
 import io.github.tuhinsu.onyra.core.tor.OnionServiceManager
 import io.github.tuhinsu.onyra.core.tor.Socks5UdsConnector
 import io.github.tuhinsu.onyra.core.tor.StreamTransport
+import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
+import io.github.tuhinsu.onyra.core.tor.TorManager
 import io.github.tuhinsu.onyra.core.tor.UdsInboundServer
+import kotlinx.coroutines.withContext
 import io.github.tuhinsu.onyra.data.db.entity.ConnectionStatus
 import io.github.tuhinsu.onyra.data.db.entity.SessionEntity
 import io.github.tuhinsu.onyra.data.repository.PeerRepository
@@ -40,6 +43,8 @@ data class IncomingPeerMessage(
 class ConnectionManager @Inject constructor(
     private val identityManager: IdentityManager,
     private val pairingManager: PairingManager,
+    private val torManager: TorManager,
+    private val onionServiceManager: OnionServiceManager,
     private val socksConnector: Socks5UdsConnector,
     private val inboundServer: UdsInboundServer,
     private val peerRepository: PeerRepository,
@@ -48,6 +53,9 @@ class ConnectionManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeSessions = ConcurrentHashMap<String, DuplexSession>()
 
+    val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
+    val pairingDescriptorStatus: StateFlow<String> = onionServiceManager.pairingDescriptorStatus
+
     private val _connectedPeerIds = MutableStateFlow<Set<String>>(emptySet())
     val connectedPeerIds: StateFlow<Set<String>> = _connectedPeerIds.asStateFlow()
 
@@ -55,6 +63,20 @@ class ConnectionManager @Inject constructor(
     val incomingMessages: SharedFlow<IncomingPeerMessage> = _incomingMessages.asSharedFlow()
 
     fun isPeerConnected(peerId: String): Boolean = activeSessions.containsKey(peerId)
+
+    suspend fun runTorSelfTest(): Double = withContext(Dispatchers.IO) {
+        val t0 = System.currentTimeMillis()
+        AuditLogger.tor("SelfTest", "Starting local Tor .onion self-test…")
+        val onion = onionServiceManager.createEphemeralPairingService()
+        val sock = socksConnector.connectOnion(
+            onionAddress = onion.onionAddress,
+            port = OnionServiceManager.VIRTUAL_PORT,
+            isolationKey = "selftest",
+            connectTimeoutMs = 45_000
+        )
+        sock.close()
+        (System.currentTimeMillis() - t0) / 1000.0
+    }
 
     fun startInboundListener() {
         inboundServer.start { transport ->
