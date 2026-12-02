@@ -23,7 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
+import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
 
 @Composable
 fun ContactDetailsScreen(

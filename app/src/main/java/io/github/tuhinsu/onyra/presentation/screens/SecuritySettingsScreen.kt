@@ -57,9 +57,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.onyra.R
-import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
-import io.github.tuhinsu.onyra.data.db.entity.KeyVersionEntity
-import io.github.tuhinsu.onyra.domain.LocalDeviceIdentity
+import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
+import io.github.tuhinsu.corecommunication.data.db.entity.KeyVersionEntity
+import io.github.tuhinsu.corecommunication.domain.LocalDeviceIdentity
 import io.github.tuhinsu.onyra.presentation.components.ColorfulIconBadge
 import io.github.tuhinsu.onyra.presentation.components.SectionHeader
 import io.github.tuhinsu.onyra.presentation.theme.OnyraAmber

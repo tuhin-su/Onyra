@@ -17,8 +17,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.tuhinsu.onyra.core.crypto.IdentityCrypto
-import io.github.tuhinsu.onyra.data.db.entity.RotationEntity
+import io.github.tuhinsu.corecommunication.core.crypto.IdentityCrypto
+import io.github.tuhinsu.corecommunication.data.db.entity.RotationEntity
 
 @Composable
 fun RotationScreen(

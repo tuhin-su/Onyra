@@ -27,9 +27,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.onyra.R
-import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
-import io.github.tuhinsu.onyra.data.db.entity.RotationEntity
-import io.github.tuhinsu.onyra.domain.LocalDeviceIdentity
+import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
+import io.github.tuhinsu.corecommunication.data.db.entity.RotationEntity
+import io.github.tuhinsu.corecommunication.domain.LocalDeviceIdentity
 
 @Composable
 fun DashboardScreen(

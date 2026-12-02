@@ -50,7 +50,7 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
-import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
+import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.presentation.MainViewModel
 import io.github.tuhinsu.onyra.presentation.components.rememberIsWideScreen
 import io.github.tuhinsu.onyra.presentation.screens.ChatScreen

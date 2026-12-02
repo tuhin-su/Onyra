@@ -66,11 +66,11 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
-import io.github.tuhinsu.onyra.core.security.AuditLogger
-import io.github.tuhinsu.onyra.core.security.LogCategory
-import io.github.tuhinsu.onyra.core.security.LogEntry
-import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
-import io.github.tuhinsu.onyra.domain.VerifiedPairingCandidate
+import io.github.tuhinsu.corecommunication.core.security.AuditLogger
+import io.github.tuhinsu.corecommunication.core.security.LogCategory
+import io.github.tuhinsu.corecommunication.core.security.LogEntry
+import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
+import io.github.tuhinsu.corecommunication.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
 import io.github.tuhinsu.onyra.presentation.theme.OnyraOnlineGreen

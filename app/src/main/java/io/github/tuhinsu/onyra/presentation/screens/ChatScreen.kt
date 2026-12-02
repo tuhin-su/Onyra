@@ -55,11 +55,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import io.github.tuhinsu.onyra.core.util.TimeFormatter
-import io.github.tuhinsu.onyra.data.db.entity.MessageStatus
-import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
-import io.github.tuhinsu.onyra.domain.CommQueueItem
-import io.github.tuhinsu.onyra.domain.CommQueueStatus
+import io.github.tuhinsu.corecommunication.core.util.TimeFormatter
+import io.github.tuhinsu.corecommunication.data.db.entity.MessageStatus
+import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
+import io.github.tuhinsu.corecommunication.domain.CommQueueItem
+import io.github.tuhinsu.corecommunication.domain.CommQueueStatus
 import io.github.tuhinsu.onyra.presentation.ChatMessage
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart

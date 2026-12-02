@@ -2,12 +2,12 @@ package io.github.tuhinsu.onyra
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import io.github.tuhinsu.onyra.core.tor.Socks5UdsConnector
-import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
-import io.github.tuhinsu.onyra.core.tor.TorControlClient
-import io.github.tuhinsu.onyra.core.tor.TorManager
-import io.github.tuhinsu.onyra.core.tor.TorStorageLayout
-import io.github.tuhinsu.onyra.core.tor.UdsInboundServer
+import io.github.tuhinsu.corecommunication.core.tor.Socks5UdsConnector
+import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
+import io.github.tuhinsu.corecommunication.core.tor.TorControlClient
+import io.github.tuhinsu.corecommunication.core.tor.TorManager
+import io.github.tuhinsu.corecommunication.core.tor.TorStorageLayout
+import io.github.tuhinsu.corecommunication.core.tor.UdsInboundServer
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking

@@ -35,10 +35,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import io.github.tuhinsu.onyra.core.security.AuditLogger
-import io.github.tuhinsu.onyra.core.security.LogCategory
-import io.github.tuhinsu.onyra.core.security.LogEntry
-import io.github.tuhinsu.onyra.core.util.TimeFormatter
+import io.github.tuhinsu.corecommunication.core.security.AuditLogger
+import io.github.tuhinsu.corecommunication.core.security.LogCategory
+import io.github.tuhinsu.corecommunication.core.security.LogEntry
+import io.github.tuhinsu.corecommunication.core.util.TimeFormatter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
