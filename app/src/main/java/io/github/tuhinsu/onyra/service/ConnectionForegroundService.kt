@@ -40,6 +40,7 @@ class ConnectionForegroundService : Service() {
     @Inject lateinit var onionServiceManager: OnionServiceManager
     @Inject lateinit var connectionManager: ConnectionManager
     @Inject lateinit var messagingManager: MessagingManager
+    @Inject lateinit var messageNotificationService: MessageNotificationService
     @Inject lateinit var approvalManager: ApprovalManager
     @Inject lateinit var peerRepository: PeerRepository
 

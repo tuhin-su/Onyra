@@ -9,6 +9,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -19,6 +22,13 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
+
+data class IncomingChatEvent(
+    val messageId: String,
+    val peerId: String,
+    val text: String,
+    val timestamp: Long
+)
 
 data class DecodedChatPayload(
     val id: String,
@@ -68,6 +78,9 @@ class MessagingManager @Inject constructor(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val peerFlushMutexes = ConcurrentHashMap<String, Mutex>()
     private var previousConnectedPeers: Set<String> = emptySet()
+
+    private val _incomingChatEvents = MutableSharedFlow<IncomingChatEvent>(extraBufferCapacity = 64)
+    val incomingChatEvents: SharedFlow<IncomingChatEvent> = _incomingChatEvents.asSharedFlow()
 
     init {
         recoverAndEnqueuePending()
@@ -188,6 +201,16 @@ class MessagingManager @Inject constructor(
                 timestamp = decoded.timestamp
             )
         )
+        if (inserted) {
+            _incomingChatEvents.tryEmit(
+                IncomingChatEvent(
+                    messageId = decoded.id,
+                    peerId = peerId,
+                    text = decoded.text,
+                    timestamp = decoded.timestamp
+                )
+            )
+        }
         val ackSent = connectionManager.sendData(
             peerId = peerId,
             payload = decoded.id.toByteArray(Charsets.UTF_8),

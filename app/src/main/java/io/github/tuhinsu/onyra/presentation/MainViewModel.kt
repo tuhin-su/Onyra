@@ -29,6 +29,7 @@ import io.github.tuhinsu.corecommunication.domain.RotationManager
 import io.github.tuhinsu.corecommunication.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.presentation.theme.ThemeMode
 import io.github.tuhinsu.onyra.service.ConnectionForegroundService
+import io.github.tuhinsu.onyra.service.MessageNotificationService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -64,7 +65,8 @@ class MainViewModel @Inject constructor(
     private val rotationManager: RotationManager,
     private val approvalManager: ApprovalManager,
     private val wireGuardMeshManager: WireGuardMeshManager,
-    private val backupManager: BackupManager
+    private val backupManager: BackupManager,
+    private val messageNotificationService: MessageNotificationService
 ) : ViewModel() {
 
     val torState: StateFlow<TorBootstrapState> = connectionManager.torState
@@ -263,6 +265,10 @@ class MainViewModel @Inject constructor(
             approvalManager.rejectRotation(rotationId)
             _statusBanner.value = "Rotation rejected; existing identity preserved"
         }
+    }
+
+    fun setActiveChatPeer(peerId: String?) {
+        messageNotificationService.setActiveChatPeer(peerId)
     }
 
     fun sendMessage(peerId: String, text: String) {

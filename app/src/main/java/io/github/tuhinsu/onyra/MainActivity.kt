@@ -1,6 +1,7 @@
 package io.github.tuhinsu.onyra
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -61,6 +62,7 @@ import io.github.tuhinsu.onyra.presentation.screens.QrPairingScreen
 import io.github.tuhinsu.onyra.presentation.screens.RotationScreen
 import io.github.tuhinsu.onyra.presentation.screens.SecuritySettingsScreen
 import io.github.tuhinsu.onyra.presentation.theme.QRMeshTheme
+import io.github.tuhinsu.onyra.service.MessageNotificationService
 
 private enum class OnyraTab {
     CHATS,
@@ -71,13 +73,22 @@ private enum class OnyraTab {
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val deepLinkPeerIdState = mutableStateOf<String?>(null)
+
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* Foreground notification permission handled */ }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        deepLinkPeerIdState.value = intent.getStringExtra(MessageNotificationService.EXTRA_OPEN_PEER_ID)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        deepLinkPeerIdState.value = intent?.getStringExtra(MessageNotificationService.EXTRA_OPEN_PEER_ID)
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -115,6 +126,24 @@ class MainActivity : ComponentActivity() {
                 var showLogs by remember { mutableStateOf(false) }
                 val snackbarHostState = remember { SnackbarHostState() }
                 val isWide = rememberIsWideScreen()
+                val deepLinkPeerId by deepLinkPeerIdState
+
+                LaunchedEffect(deepLinkPeerId, peers) {
+                    val targetId = deepLinkPeerId ?: return@LaunchedEffect
+                    val matched = peers.firstOrNull { it.peerId == targetId } ?: return@LaunchedEffect
+                    selectedPeer = matched
+                    activeTab = OnyraTab.CHATS
+                    showPeerDetails = false
+                    showLogs = false
+                    deepLinkPeerIdState.value = null
+                }
+
+                LaunchedEffect(selectedPeer?.peerId, activeTab, showPeerDetails, showLogs) {
+                    val activeId = if (!showLogs && activeTab == OnyraTab.CHATS && !showPeerDetails) {
+                        selectedPeer?.peerId
+                    } else null
+                    vm.setActiveChatPeer(activeId)
+                }
 
                 LaunchedEffect(banner) {
                     banner?.let {
