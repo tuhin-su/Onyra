@@ -152,6 +152,17 @@ class MainActivity : ComponentActivity() {
                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
                             onToggleWireGuard = { vm.toggleWireGuardOptIn(currentPeer, it) },
+                            onEditContact = { name, onion ->
+                                vm.editContact(currentPeer.peerId, name, onion) { updated ->
+                                    selectedPeer = updated
+                                }
+                            },
+                            onDeleteContact = {
+                                vm.deleteContact(currentPeer.peerId) {
+                                    selectedPeer = null
+                                    showPeerDetails = false
+                                }
+                            },
                             onBack = { showPeerDetails = false }
                         )
                     } else {
@@ -265,7 +276,10 @@ class MainActivity : ComponentActivity() {
                                                         messagesByPeer = messagesByPeer,
                                                         selectedPeerId = currentPeer?.peerId,
                                                         onSelectPeer = { selectedPeer = it; showPeerDetails = false },
-                                                        onOpenPairQr = { activeTab = OnyraTab.PAIR }
+                                                        onOpenPairQr = { activeTab = OnyraTab.PAIR },
+                                                        onAddManualContact = { name, onion, pubKey ->
+                                                            vm.addManualContact(name, onion, pubKey)
+                                                        }
                                                     )
                                                 }
                                                 VerticalDivider(modifier = Modifier.fillMaxHeight())
@@ -284,6 +298,17 @@ class MainActivity : ComponentActivity() {
                                                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                                                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
                                                             onToggleWireGuard = { vm.toggleWireGuardOptIn(currentPeer, it) },
+                                                            onEditContact = { name, onion ->
+                                                                vm.editContact(currentPeer.peerId, name, onion) { updated ->
+                                                                    selectedPeer = updated
+                                                                }
+                                                            },
+                                                            onDeleteContact = {
+                                                                vm.deleteContact(currentPeer.peerId) {
+                                                                    selectedPeer = null
+                                                                    showPeerDetails = false
+                                                                }
+                                                            },
                                                             onBack = { showPeerDetails = false }
                                                         )
                                                     } else {
@@ -308,7 +333,10 @@ class MainActivity : ComponentActivity() {
                                                 torState = torState,
                                                 messagesByPeer = messagesByPeer,
                                                 onSelectPeer = { selectedPeer = it; showPeerDetails = false },
-                                                onOpenPairQr = { activeTab = OnyraTab.PAIR }
+                                                onOpenPairQr = { activeTab = OnyraTab.PAIR },
+                                                onAddManualContact = { name, onion, pubKey ->
+                                                    vm.addManualContact(name, onion, pubKey)
+                                                }
                                             )
                                         }
                                     }

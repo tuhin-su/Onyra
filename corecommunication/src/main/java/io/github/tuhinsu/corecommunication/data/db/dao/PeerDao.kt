@@ -38,6 +38,9 @@ interface PeerDao {
     @Query("UPDATE peers SET lastSeen = :timestamp WHERE peerId = :peerId")
     suspend fun updateLastSeen(peerId: String, timestamp: Long)
 
+    @Query("UPDATE peers SET displayName = :displayName, currentOnionAddress = :onionAddress WHERE peerId = :peerId")
+    suspend fun updateContactDetails(peerId: String, displayName: String, onionAddress: String)
+
     @Query("UPDATE peers SET trustedStatus = :status WHERE peerId = :peerId")
     suspend fun updateStatus(peerId: String, status: TrustedStatus)
 

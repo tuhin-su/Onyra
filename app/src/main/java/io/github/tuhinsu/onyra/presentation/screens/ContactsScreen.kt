@@ -22,17 +22,23 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.runtime.Composable
@@ -75,10 +81,15 @@ fun ContactsScreen(
     messagesByPeer: Map<String, List<ChatMessage>>,
     selectedPeerId: String? = null,
     onSelectPeer: (PeerEntity) -> Unit,
-    onOpenPairQr: () -> Unit
+    onOpenPairQr: () -> Unit,
+    onAddManualContact: (displayName: String, onion: String, pubKeyB64: String) -> Unit = { _, _, _ -> }
 ) {
     var query by remember { mutableStateOf("") }
     var filter by remember { mutableStateOf(ChatFilter.ALL) }
+    var showAddDialog by remember { mutableStateOf(false) }
+    var newName by remember { mutableStateOf("") }
+    var newOnion by remember { mutableStateOf("") }
+    var newPubKey by remember { mutableStateOf("") }
 
     val filtered = remember(peers, query, filter, connectedPeerIds) {
         peers.filter { peer ->
@@ -143,7 +154,12 @@ fun ContactsScreen(
                         )
                     }
                 }
-                TorStatusPill(torState)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(onClick = { showAddDialog = true }) {
+                        Icon(Icons.Default.PersonAdd, contentDescription = "Add Contact Manually")
+                    }
+                    TorStatusPill(torState)
+                }
             }
 
             // Search bar
@@ -258,6 +274,54 @@ fun ContactsScreen(
                     }
                 }
             }
+        }
+
+        if (showAddDialog) {
+            AlertDialog(
+                onDismissRequest = { showAddDialog = false },
+                title = { Text("Add Trusted Contact") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = newName,
+                            onValueChange = { newName = it },
+                            label = { Text("Display Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = newOnion,
+                            onValueChange = { newOnion = it },
+                            label = { Text("Tor v3 .onion Address") },
+                            placeholder = { Text("56chars….onion") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        OutlinedTextField(
+                            value = newPubKey,
+                            onValueChange = { newPubKey = it },
+                            label = { Text("Ed25519 Public Key (Base64)") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                },
+                confirmButton = {
+                    Button(
+                        onClick = {
+                            onAddManualContact(newName, newOnion, newPubKey)
+                            newName = ""
+                            newOnion = ""
+                            newPubKey = ""
+                            showAddDialog = false
+                        },
+                        enabled = newName.isNotBlank() && newOnion.isNotBlank() && newPubKey.isNotBlank()
+                    ) { Text("Add") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showAddDialog = false }) { Text("Cancel") }
+                }
+            )
         }
     }
 }

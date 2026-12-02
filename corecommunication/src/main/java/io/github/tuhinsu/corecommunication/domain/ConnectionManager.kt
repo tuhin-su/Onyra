@@ -84,6 +84,11 @@ class ConnectionManager @Inject constructor(
         }
     }
 
+    fun disconnectPeer(peerId: String) {
+        activeSessions.remove(peerId)?.close()
+        _connectedPeerIds.value = activeSessions.keys.toSet()
+    }
+
     fun stopAll() {
         inboundServer.stop()
         activeSessions.values.forEach { it.close() }

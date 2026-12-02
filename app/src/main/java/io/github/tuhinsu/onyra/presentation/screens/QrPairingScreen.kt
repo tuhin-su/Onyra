@@ -3,8 +3,6 @@ package io.github.tuhinsu.onyra.presentation.screens
 import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
-import android.graphics.Bitmap
-import android.graphics.Color as AndroidColor
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -13,7 +11,9 @@ import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,19 +25,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -47,17 +51,22 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -65,19 +74,19 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
+import com.google.zxing.EncodeHintType
+import com.google.zxing.common.BitMatrix
 import com.google.zxing.qrcode.QRCodeWriter
-import io.github.tuhinsu.corecommunication.core.security.AuditLogger
-import io.github.tuhinsu.corecommunication.core.security.LogCategory
-import io.github.tuhinsu.corecommunication.core.security.LogEntry
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
 import io.github.tuhinsu.corecommunication.domain.VerifiedPairingCandidate
+import io.github.tuhinsu.onyra.R
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
 import io.github.tuhinsu.onyra.presentation.theme.OnyraOnlineGreen
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import androidx.compose.ui.text.font.FontFamily
 import java.util.concurrent.Executors
 
 @Composable
@@ -124,17 +133,6 @@ fun QrPairingScreen(
 
     val isTorReady = torState is TorBootstrapState.Ready
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var liveLogs by remember { mutableStateOf<List<LogEntry>>(emptyList()) }
-
-    // Poll recent pairing/Tor logs off-thread ONLY while Pair screen is open
-    LaunchedEffect(Unit) {
-        while (true) {
-            liveLogs = withContext(Dispatchers.Default) {
-                AuditLogger.snapshot().take(8)
-            }
-            delay(1_500L)
-        }
-    }
 
     // Auto-generate QR once Tor becomes Ready (never show QR before ready to connect)
     LaunchedEffect(isTorReady, showScanner, qrPayload) {
@@ -335,45 +333,102 @@ fun QrPairingScreen(
                         }
                     }
                 } else {
-                    val bitmap = remember(qrPayload) { renderQrBitmap(qrPayload, 640) }
-                    Card(
-                        shape = RoundedCornerShape(24.dp),
-                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                    val matrix by produceState<BitMatrix?>(initialValue = null, qrPayload) {
+                        value = withContext(Dispatchers.Default) {
+                            encodeTelegramQrMatrix(qrPayload)
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = Color.White,
+                        shadowElevation = 6.dp,
                         modifier = Modifier.border(
-                            width = 3.dp,
+                            width = 2.dp,
                             brush = Brush.linearGradient(listOf(OnyraGradientStart, OnyraGradientEnd)),
-                            shape = RoundedCornerShape(24.dp)
+                            shape = RoundedCornerShape(28.dp)
                         )
                     ) {
-                        Image(
-                            bitmap = bitmap.asImageBitmap(),
-                            contentDescription = "Pairing QR",
-                            modifier = Modifier
-                                .padding(16.dp)
-                                .sizeIn(maxWidth = 250.dp, maxHeight = 250.dp)
-                                .aspectRatio(1f)
-                        )
+                        Column(
+                            modifier = Modifier.padding(horizontal = 22.dp, vertical = 20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .sizeIn(maxWidth = 240.dp, maxHeight = 240.dp)
+                                    .aspectRatio(1f),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                val readyMatrix = matrix
+                                if (readyMatrix == null) {
+                                    CircularProgressIndicator(modifier = Modifier.size(36.dp))
+                                } else {
+                                    TelegramStyledQrCanvas(
+                                        matrix = readyMatrix,
+                                        modifier = Modifier.fillMaxSize()
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .clip(CircleShape)
+                                            .background(Color.White)
+                                            .padding(4.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                Brush.linearGradient(
+                                                    listOf(OnyraGradientStart, OnyraGradientEnd)
+                                                )
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Image(
+                                            painter = painterResource(id = R.drawable.onyra_logo),
+                                            contentDescription = "Onyra",
+                                            modifier = Modifier.size(30.dp).clip(CircleShape)
+                                        )
+                                    }
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = OnyraGradientStart.copy(alpha = 0.12f)
+                            ) {
+                                Text(
+                                    "ONYRA • TOR V3",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = OnyraGradientStart,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
                     }
+
                     val mins = remainingSec / 60
                     val secs = remainingSec % 60
                     Text(
-                        "Ready to connect • Expires in %02d:%02d".format(mins, secs),
-                        style = MaterialTheme.typography.labelMedium,
+                        "Expires in %02d:%02d".format(mins, secs),
+                        style = MaterialTheme.typography.labelLarge,
                         color = OnyraOnlineGreen,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Text(
-                        descriptorStatus,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                    OutlinedButton(onClick = onGenerateQr, shape = RoundedCornerShape(12.dp)) {
-                        Text("Refresh QR")
+                    FilledTonalButton(
+                        onClick = onGenerateQr,
+                        shape = RoundedCornerShape(50)
+                    ) {
+                        Icon(
+                            Icons.Default.Refresh,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp).padding(end = 4.dp)
+                        )
+                        Text("New QR Code")
                     }
                     Text(
-                        "Screen capture disabled (FLAG_SECURE). Keep this screen open until your peer scans.",
+                        "Keep this screen open until your contact scans.",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -402,44 +457,6 @@ fun QrPairingScreen(
             }
         }
 
-        // Live Both-Sides Diagnostic Log Card (Tx/Rx & Tor status)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-        ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    "Live Connection Log (Sending / Receiving)",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    "Receiver status: $descriptorStatus",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-                if (liveLogs.isEmpty()) {
-                    Text("No events yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                } else {
-                    liveLogs.forEach { entry ->
-                        val color = when (entry.category) {
-                            LogCategory.SECURITY -> MaterialTheme.colorScheme.error
-                            LogCategory.TRAFFIC -> MaterialTheme.colorScheme.secondary
-                            LogCategory.TOR -> MaterialTheme.colorScheme.onSurfaceVariant
-                        }
-                        Text(
-                            "[${entry.component}] ${entry.message}",
-                            style = MaterialTheme.typography.bodySmall,
-                            fontFamily = FontFamily.Monospace,
-                            color = color,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-        }
     }
 
     if (scannedCandidate != null) {
@@ -516,13 +533,79 @@ private fun QrCameraScanner(modifier: Modifier, onBarcode: (String) -> Unit) {
     )
 }
 
-private fun renderQrBitmap(content: String, size: Int): Bitmap {
-    val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, size, size)
-    val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
-    for (x in 0 until size) {
-        for (y in 0 until size) {
-            bmp.setPixel(x, y, if (matrix.get(x, y)) AndroidColor.BLACK else AndroidColor.WHITE)
+private fun encodeTelegramQrMatrix(content: String): BitMatrix {
+    val hints = mapOf(
+        EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H,
+        EncodeHintType.MARGIN to 1
+    )
+    return QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
+}
+
+@Composable
+private fun TelegramStyledQrCanvas(
+    matrix: BitMatrix,
+    modifier: Modifier = Modifier
+) {
+    val brush = remember {
+        Brush.linearGradient(colors = listOf(OnyraGradientStart, OnyraGradientEnd))
+    }
+    Canvas(modifier = modifier) {
+        val count = matrix.width
+        if (count <= 0) return@Canvas
+        val cell = size.width / count
+        val centerMargin = count * 0.12f
+        val mid = count / 2f
+
+        // Detect which 7x7 finder corners we draw as crisp Telegram rounded eyes
+        val finderSize = 7
+        fun isInFinderZone(x: Int, y: Int): Boolean {
+            val topLeft = x < finderSize && y < finderSize
+            val topRight = x >= count - finderSize && y < finderSize
+            val bottomLeft = x < finderSize && y >= count - finderSize
+            return topLeft || topRight || bottomLeft
+        }
+
+        // Skip center modules covered by the circular Onyra emblem
+        fun isInCenterLogoZone(x: Int, y: Int): Boolean {
+            val dx = (x + 0.5f) - mid
+            val dy = (y + 0.5f) - mid
+            return (dx * dx + dy * dy) < (centerMargin * centerMargin)
+        }
+
+        for (y in 0 until count) {
+            for (x in 0 until count) {
+                if (!matrix.get(x, y)) continue
+                if (isInFinderZone(x, y) || isInCenterLogoZone(x, y)) continue
+                drawCircle(
+                    brush = brush,
+                    radius = cell * 0.43f,
+                    center = Offset((x + 0.5f) * cell, (y + 0.5f) * cell)
+                )
+            }
+        }
+
+        val finderOffsets = listOf(
+            0 to 0,
+            (count - finderSize) to 0,
+            0 to (count - finderSize)
+        )
+        finderOffsets.forEach { (fx, fy) ->
+            val left = fx * cell
+            val top = fy * cell
+            val boxSize = finderSize * cell
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(left + cell * 0.5f, top + cell * 0.5f),
+                size = Size(boxSize - cell, boxSize - cell),
+                cornerRadius = CornerRadius(cell * 1.8f, cell * 1.8f),
+                style = Stroke(width = cell)
+            )
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(left + cell * 2f, top + cell * 2f),
+                size = Size(cell * 3f, cell * 3f),
+                cornerRadius = CornerRadius(cell * 0.9f, cell * 0.9f)
+            )
         }
     }
-    return bmp
 }

@@ -20,6 +20,7 @@ import io.github.tuhinsu.corecommunication.domain.BackupManager
 import io.github.tuhinsu.corecommunication.domain.CommQueueItem
 import io.github.tuhinsu.corecommunication.domain.CommunicationQueue
 import io.github.tuhinsu.corecommunication.domain.ConnectionManager
+import io.github.tuhinsu.corecommunication.domain.ContactManager
 import io.github.tuhinsu.corecommunication.domain.IdentityManager
 import io.github.tuhinsu.corecommunication.domain.LocalDeviceIdentity
 import io.github.tuhinsu.corecommunication.domain.MessagingManager
@@ -57,6 +58,7 @@ class MainViewModel @Inject constructor(
     private val rotationRepository: RotationRepository,
     private val pairingManager: PairingManager,
     private val connectionManager: ConnectionManager,
+    private val contactManager: ContactManager,
     private val communicationQueue: CommunicationQueue,
     private val messagingManager: MessagingManager,
     private val rotationManager: RotationManager,
@@ -286,6 +288,56 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             messagingManager.flushAllQueued()
             _statusBanner.value = "Flushing communication & message queues…"
+        }
+    }
+
+    fun addManualContact(
+        displayName: String,
+        onionAddress: String,
+        publicKeyBase64: String,
+        onSuccess: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                contactManager.addManualContact(displayName, onionAddress, publicKeyBase64)
+            }.onSuccess { peer ->
+                _statusBanner.value = "Added contact ${peer.displayName}"
+                onSuccess()
+                communicationQueue.enqueue(peer.peerId, reason = "manual_add", immediate = true)
+            }.onFailure {
+                _statusBanner.value = "Add contact failed: ${it.message}"
+            }
+        }
+    }
+
+    fun editContact(
+        peerId: String,
+        displayName: String,
+        onionAddress: String,
+        onSuccess: (PeerEntity) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            runCatching {
+                contactManager.editContact(peerId, displayName, onionAddress)
+            }.onSuccess { updated ->
+                _statusBanner.value = "Updated ${updated.displayName}"
+                onSuccess(updated)
+            }.onFailure {
+                _statusBanner.value = "Update failed: ${it.message}"
+            }
+        }
+    }
+
+    fun deleteContact(peerId: String, onDeleted: () -> Unit = {}) {
+        viewModelScope.launch {
+            runCatching {
+                contactManager.deleteContact(peerId)
+            }.onSuccess {
+                _statusBanner.value = "Contact deleted"
+                onDeleted()
+            }.onFailure {
+                _statusBanner.value = "Delete failed: ${it.message}"
+            }
         }
     }
 

@@ -31,6 +31,11 @@ class PeerRepository @Inject constructor(
 
     suspend fun updateTrustedStatus(peerId: String, status: TrustedStatus) = peerDao.updateStatus(peerId, status)
 
+    suspend fun updateContactDetails(peerId: String, displayName: String, onionAddress: String) =
+        peerDao.updateContactDetails(peerId, displayName, onionAddress)
+
+    suspend fun deletePeer(peerId: String) = peerDao.deleteById(peerId)
+
     suspend fun getActiveLocalOnionService(peerId: String): OnionServiceEntity? =
         onionServiceDao.getActiveForPeer(peerId)
 

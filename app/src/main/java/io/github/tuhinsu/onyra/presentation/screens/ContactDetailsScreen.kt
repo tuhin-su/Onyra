@@ -8,13 +8,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -32,9 +35,15 @@ fun ContactDetailsScreen(
     onRotateOnion: () -> Unit,
     onSendMessage: (String) -> Unit,
     onToggleWireGuard: (Boolean) -> Unit,
+    onEditContact: (displayName: String, onionAddress: String) -> Unit = { _, _ -> },
+    onDeleteContact: () -> Unit = {},
     onBack: () -> Unit
 ) {
     var msgText by remember { mutableStateOf("") }
+    var showEditDialog by remember { mutableStateOf(false) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var editName by remember(peer.displayName) { mutableStateOf(peer.displayName) }
+    var editOnion by remember(peer.currentOnionAddress) { mutableStateOf(peer.currentOnionAddress) }
 
     Column(
         modifier = Modifier
@@ -57,6 +66,30 @@ fun ContactDetailsScreen(
                 Text("Current Onion (v${peer.serviceKeyVersion}): ${peer.currentOnionAddress}", style = MaterialTheme.typography.bodySmall)
                 Button(onClick = onRotateOnion) {
                     Text("Rotate Onion Identity (Contact-Only)")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            editName = peer.displayName
+                            editOnion = peer.currentOnionAddress
+                            showEditDialog = true
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Edit Contact")
+                    }
+                    OutlinedButton(
+                        onClick = { showDeleteConfirm = true },
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error
+                        ),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Delete Contact")
+                    }
                 }
             }
         }
@@ -101,5 +134,64 @@ fun ContactDetailsScreen(
                 }
             }
         }
+    }
+
+    if (showEditDialog) {
+        AlertDialog(
+            onDismissRequest = { showEditDialog = false },
+            title = { Text("Edit Contact") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = editName,
+                        onValueChange = { editName = it },
+                        label = { Text("Display Name") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = editOnion,
+                        onValueChange = { editOnion = it },
+                        label = { Text("Tor v3 .onion Address") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onEditContact(editName, editOnion)
+                        showEditDialog = false
+                    },
+                    enabled = editName.isNotBlank() && editOnion.isNotBlank()
+                ) { Text("Save") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showEditDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Delete ${peer.displayName}?") },
+            text = {
+                Text("This permanently removes this contact, disconnects active Tor sessions, clears queued tasks, and deletes all chat messages.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteConfirm = false
+                        onDeleteContact()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                ) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) { Text("Cancel") }
+            }
+        )
     }
 }
