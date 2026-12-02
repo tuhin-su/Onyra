@@ -39,8 +39,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -120,7 +118,6 @@ fun QrPairingScreen(
     pairingProgress: String?,
     pairingError: String?,
     scannedCandidate: VerifiedPairingCandidate?,
-    onToggleMode: (TransportMode) -> Unit = {},
     onStartMesh: () -> Unit,
     onGenerateQr: () -> Unit,
     onQrScanned: (String) -> Unit,
@@ -229,40 +226,17 @@ fun QrPairingScreen(
             }
         }
 
-        // Multi-mode selector (Tor / LAN / P2P) — QR updates dynamically for selected modes
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TransportMode.entries.forEach { mode ->
-                    val selected = mode in enabledModes
-                    FilterChip(
-                        selected = selected,
-                        onClick = { onToggleMode(mode) },
-                        label = { Text(mode.label) },
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
-                    )
-                }
-            }
-            if (TransportMode.LAN in enabledModes || TransportMode.P2P in enabledModes) {
-                Text(
-                    buildString {
-                        if (TransportMode.LAN in enabledModes) append("LAN reveals your local IP. ")
-                        if (TransportMode.P2P in enabledModes) append("P2P shares your ${p2pNodes.size} configured P2P node(s).")
-                    }.trim(),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary,
-                    textAlign = TextAlign.Center
-                )
-            }
+        if (TransportMode.LAN in enabledModes || TransportMode.P2P in enabledModes) {
+            Text(
+                buildString {
+                    if (TransportMode.LAN in enabledModes) append("LAN reveals your local IP. ")
+                    if (TransportMode.P2P in enabledModes) append("P2P shares your ${p2pNodes.size} configured P2P node(s).")
+                }.trim(),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
         if (TransportMode.P2P in enabledModes && p2pNodes.isEmpty()) {
@@ -362,11 +336,14 @@ fun QrPairingScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "By default Tor v3, LAN, and P2P Nodes are disabled. Tap a mode above or enable them in Settings to generate or scan a QR.",
+                        "Tor v3, LAN, and P2P Nodes are currently disabled. Enable at least one mode in Settings to generate or scan a QR.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
                     )
+                    OutlinedButton(onClick = onOpenSettings, shape = RoundedCornerShape(12.dp)) {
+                        Text("Open Settings")
+                    }
                 }
             }
         } else if (!canOperate) {

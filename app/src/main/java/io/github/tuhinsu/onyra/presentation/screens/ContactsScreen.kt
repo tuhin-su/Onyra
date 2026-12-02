@@ -1,5 +1,8 @@
 package io.github.tuhinsu.onyra.presentation.screens
 
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -215,99 +218,109 @@ fun ContactsScreen(
                 }
             }
 
-            if (filtered.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxSize().padding(32.dp),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Text(
-                        text = when {
-                            peers.isEmpty() -> "No encrypted chats yet"
-                            query.isNotBlank() -> "No contacts match \"$query\""
-                            else -> "No contacts online right now"
-                        },
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = when {
-                            peers.isEmpty() -> "Tap the QR button below to pair a trusted device."
-                            query.isNotBlank() -> "Try a different name or .onion prefix."
-                            else -> "Switch to All to message offline contacts (messages auto-queue)."
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (query.isNotBlank() || filter != ChatFilter.ALL) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        TextButton(onClick = {
-                            query = ""
-                            filter = ChatFilter.ALL
-                        }) {
-                            Text("Reset Filters")
+            Crossfade(
+                targetState = filtered.isEmpty(),
+                animationSpec = tween(180),
+                label = "contacts_empty_toggle",
+                modifier = Modifier.weight(1f)
+            ) { isEmpty ->
+                if (isEmpty) {
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(32.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = when {
+                                peers.isEmpty() -> "No encrypted chats yet"
+                                query.isNotBlank() -> "No contacts match \"$query\""
+                                else -> "No contacts online right now"
+                            },
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(
+                            text = when {
+                                peers.isEmpty() -> "Tap the QR button below to pair a trusted device."
+                                query.isNotBlank() -> "Try a different name or .onion prefix."
+                                else -> "Switch to All to message offline contacts (messages auto-queue)."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (query.isNotBlank() || filter != ChatFilter.ALL) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            TextButton(onClick = {
+                                query = ""
+                                filter = ChatFilter.ALL
+                            }) {
+                                Text("Reset Filters")
+                            }
                         }
                     }
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 88.dp)
-                ) {
-                    items(filtered, key = { it.peerId }) { peer ->
-                        val isOnline = connectedPeerIds.contains(peer.peerId)
-                        val isSelected = selectedPeerId == peer.peerId
-                        val lastMsg = messagesByPeer[peer.peerId]?.lastOrNull()
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(
-                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
-                                    else Color.Transparent
-                                )
-                                .clickable { onSelectPeer(peer) }
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            PeerAvatar(name = peer.displayName, seed = peer.peerId, isOnline = isOnline, sizeDp = 50)
-                            Spacer(modifier = Modifier.width(14.dp))
-                            Column(modifier = Modifier.weight(1f)) {
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 88.dp)
+                    ) {
+                        items(filtered, key = { it.peerId }) { peer ->
+                            val isOnline = connectedPeerIds.contains(peer.peerId)
+                            val isSelected = selectedPeerId == peer.peerId
+                            val rowBg by animateColorAsState(
+                                targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f) else Color.Transparent,
+                                label = "contact_row_bg"
+                            )
+                            val lastMsg = messagesByPeer[peer.peerId]?.lastOrNull()
+                            Column(modifier = Modifier.animateItem()) {
                                 Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(rowBg)
+                                        .clickable { onSelectPeer(peer) }
+                                        .padding(horizontal = 16.dp, vertical = 12.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(
-                                        peer.displayName,
-                                        style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    if (lastMsg != null) {
+                                    PeerAvatar(name = peer.displayName, seed = peer.peerId, isOnline = isOnline, sizeDp = 50)
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                peer.displayName,
+                                                style = MaterialTheme.typography.titleMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (lastMsg != null) {
+                                                Text(
+                                                    TimeFormatter.formatHourMinute(lastMsg.timestamp),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                                )
+                                            }
+                                        }
+                                        Spacer(modifier = Modifier.height(2.dp))
                                         Text(
-                                            TimeFormatter.formatHourMinute(lastMsg.timestamp),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                            lastMsg?.text ?: "Tor v${peer.serviceKeyVersion} • ${peer.currentOnionAddress.take(16)}…",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = if (isOnline) OnyraOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    lastMsg?.text ?: "Tor v${peer.serviceKeyVersion} • ${peer.currentOnionAddress.take(16)}…",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = if (isOnline) OnyraOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                HorizontalDivider(
+                                    modifier = Modifier.padding(start = 80.dp),
+                                    color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                                 )
                             }
                         }
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 80.dp),
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
-                        )
                     }
                 }
             }

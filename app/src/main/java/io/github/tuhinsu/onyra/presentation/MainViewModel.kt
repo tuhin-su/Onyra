@@ -5,6 +5,11 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.tuhinsu.corecommunication.core.network.ActiveLanForward
+import io.github.tuhinsu.corecommunication.core.network.LanShareInterface
+import io.github.tuhinsu.corecommunication.core.network.LanShareManager
+import io.github.tuhinsu.corecommunication.core.network.LanShareOffer
+import io.github.tuhinsu.corecommunication.core.network.LanSharePeerConfig
 import io.github.tuhinsu.corecommunication.core.network.P2pNodeAddress
 import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.domain.P2pScanCheckResult
@@ -73,12 +78,16 @@ class MainViewModel @Inject constructor(
     private val rotationManager: RotationManager,
     private val approvalManager: ApprovalManager,
     private val backupManager: BackupManager,
-    private val messageNotificationService: MessageNotificationService
+    private val messageNotificationService: MessageNotificationService,
+    private val lanShareManager: LanShareManager
 ) : ViewModel() {
 
     val torState: StateFlow<TorBootstrapState> = connectionManager.torState
     val enabledModes: StateFlow<Set<TransportMode>> = connectionManager.enabledModes
     val p2pNodes: StateFlow<List<String>> = connectionManager.p2pNodes
+    val lanShareConfigs: StateFlow<Map<String, LanSharePeerConfig>> = lanShareManager.configs
+    val remoteLanOffers: StateFlow<Map<String, LanShareOffer>> = lanShareManager.remoteOffers
+    val activeLanForwards: StateFlow<List<ActiveLanForward>> = lanShareManager.activeForwards
     private val _p2pScanCheck = MutableStateFlow<P2pScanCheckResult?>(null)
     val p2pScanCheck: StateFlow<P2pScanCheckResult?> = _p2pScanCheck.asStateFlow()
     val connectedPeerIds: StateFlow<Set<String>> = connectionManager.connectedPeerIds
@@ -166,6 +175,12 @@ class MainViewModel @Inject constructor(
         }.getOrDefault(emptyList())
         connectionManager.setP2pNodes(savedP2pNodes)
 
+        val savedLanShare = runCatching {
+            val raw = prefs.getString("lan_share_configs", "[]") ?: "[]"
+            Json.decodeFromString<List<LanSharePeerConfig>>(raw)
+        }.getOrDefault(emptyList())
+        lanShareManager.loadConfigs(savedLanShare)
+
         val savedModes = BootCompletedReceiver.loadSavedModes(
             prefs.getStringSet(BootCompletedReceiver.KEY_ENABLED_MODES, emptySet()).orEmpty()
         )
@@ -247,6 +262,52 @@ class MainViewModel @Inject constructor(
 
     fun dismissP2pScanPrompt() {
         _p2pScanCheck.value = null
+    }
+
+    fun saveLanShareConfig(config: LanSharePeerConfig) {
+        lanShareManager.updatePeerConfig(config)
+        val all = lanShareManager.configs.value.values.toList()
+        prefs.edit().putString("lan_share_configs", Json.encodeToString(all)).apply()
+        _statusBanner.value = if (config.enabled) {
+            "LAN Share enabled for peer (${config.virtualIp})"
+        } else {
+            "LAN Share disabled for peer"
+        }
+    }
+
+    fun applyLanShareGroup(
+        peerIds: Set<String>,
+        interfaceType: LanShareInterface,
+        targetsRaw: String,
+        useVirtualIp: Boolean,
+        enabled: Boolean
+    ) {
+        if (!enabled) {
+            lanShareManager.configs.value.values.forEach { existing ->
+                if (existing.enabled) {
+                    lanShareManager.updatePeerConfig(existing.copy(enabled = false))
+                }
+            }
+        } else {
+            peerIds.forEach { id ->
+                val existing = lanShareManager.getOrCreateConfig(id)
+                lanShareManager.updatePeerConfig(
+                    existing.copy(
+                        enabled = true,
+                        interfaceType = interfaceType,
+                        sharedTargetsRaw = targetsRaw,
+                        useVirtualIp = useVirtualIp
+                    )
+                )
+            }
+        }
+        val all = lanShareManager.configs.value.values.toList()
+        prefs.edit().putString("lan_share_configs", Json.encodeToString(all)).apply()
+        _statusBanner.value = if (enabled) {
+            "LAN Share active for ${peerIds.size} profile(s)"
+        } else {
+            "LAN Share stopped"
+        }
     }
 
     private fun saveP2pNodes(nodes: List<String>) {
@@ -412,6 +473,7 @@ class MainViewModel @Inject constructor(
 
     fun setActiveChatPeer(peerId: String?) {
         messageNotificationService.setActiveChatPeer(peerId)
+        messagingManager.setActiveChatPeer(peerId)
     }
 
     fun sendMessage(peerId: String, text: String) {

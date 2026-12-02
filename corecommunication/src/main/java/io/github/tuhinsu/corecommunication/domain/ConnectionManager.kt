@@ -4,6 +4,7 @@ import io.github.tuhinsu.corecommunication.core.crypto.IdentityCrypto
 import io.github.tuhinsu.corecommunication.core.crypto.KeystoreManager
 import io.github.tuhinsu.corecommunication.core.crypto.SessionCrypto
 import io.github.tuhinsu.corecommunication.core.network.DirectInboundServer
+import io.github.tuhinsu.corecommunication.core.network.LanShareManager
 import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.protocol.BinaryFrame
 import io.github.tuhinsu.corecommunication.core.protocol.BinaryFrameCodec
@@ -54,12 +55,19 @@ class ConnectionManager @Inject constructor(
     private val inboundServer: UdsInboundServer,
     private val directInboundServer: DirectInboundServer,
     private val peerRepository: PeerRepository,
-    private val sessionRepository: SessionRepository
+    private val sessionRepository: SessionRepository,
+    private val lanShareManager: LanShareManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeSessions = ConcurrentHashMap<String, DuplexSession>()
     private val dialMutexes = ConcurrentHashMap<String, Mutex>()
     private val sessionObserverJobs = ConcurrentHashMap<DuplexSession, Job>()
+
+    init {
+        lanShareManager.attachSender { peerId, type, payload ->
+            sendData(peerId, payload, type)
+        }
+    }
 
     val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
     val pairingDescriptorStatus: StateFlow<String> = onionServiceManager.pairingDescriptorStatus
@@ -151,6 +159,7 @@ class ConnectionManager @Inject constructor(
     fun stopAll() {
         inboundServer.stop()
         directInboundServer.stop()
+        lanShareManager.stopAll()
         activeSessions.values.forEach { it.close() }
         activeSessions.clear()
         _connectedPeerIds.value = emptySet()
@@ -317,7 +326,9 @@ class ConnectionManager @Inject constructor(
 
             lateinit var session: DuplexSession
             session = DuplexSession(canonicalPeerId, transport, keys) { closedId ->
-                activeSessions.remove(closedId, session)
+                if (activeSessions.remove(closedId, session)) {
+                    lanShareManager.onPeerDisconnected(closedId)
+                }
                 sessionObserverJobs.remove(session)?.cancel()
                 _connectedPeerIds.value = activeSessions.keys.toSet()
             }
@@ -372,7 +383,9 @@ class ConnectionManager @Inject constructor(
 
             lateinit var session: DuplexSession
             session = DuplexSession(expectedPeerId, transport, keys) { closedId ->
-                activeSessions.remove(closedId, session)
+                if (activeSessions.remove(closedId, session)) {
+                    lanShareManager.onPeerDisconnected(closedId)
+                }
                 sessionObserverJobs.remove(session)?.cancel()
                 _connectedPeerIds.value = activeSessions.keys.toSet()
             }
@@ -392,7 +405,16 @@ class ConnectionManager @Inject constructor(
         sessionObserverJobs[session]?.cancel()
         sessionObserverJobs[session] = scope.launch {
             session.inboundFrames.collect { frame ->
-                _incomingMessages.emit(IncomingPeerMessage(session.peerId, frame))
+                val isLanShare = frame.type == FrameType.LAN_SHARE_CONTROL ||
+                    frame.type == FrameType.LAN_SHARE_DATA ||
+                    (frame.type == FrameType.DATA && LanShareManager.isLanSharePayload(frame.payload))
+                if (isLanShare) {
+                    runCatching {
+                        lanShareManager.handleInboundFrame(session.peerId, frame.type, frame.payload)
+                    }
+                } else {
+                    _incomingMessages.emit(IncomingPeerMessage(session.peerId, frame))
+                }
             }
         }
     }
@@ -410,5 +432,8 @@ class ConnectionManager @Inject constructor(
             )
         )
         peerRepository.updateLastSeen(peerId, now)
+        if (lanShareManager.isEnabledForPeer(peerId)) {
+            lanShareManager.sendOfferToPeer(peerId)
+        }
     }
 }

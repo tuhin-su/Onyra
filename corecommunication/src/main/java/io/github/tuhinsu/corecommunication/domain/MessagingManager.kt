@@ -1,5 +1,6 @@
 package io.github.tuhinsu.corecommunication.domain
 
+import io.github.tuhinsu.corecommunication.core.network.LanShareManager
 import io.github.tuhinsu.corecommunication.core.protocol.FrameType
 import io.github.tuhinsu.corecommunication.core.security.AuditLogger
 import io.github.tuhinsu.corecommunication.data.db.entity.MessageEntity
@@ -8,6 +9,7 @@ import io.github.tuhinsu.corecommunication.data.repository.MessageRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -73,11 +75,15 @@ object ChatWireCodec {
 class MessagingManager @Inject constructor(
     private val messageRepository: MessageRepository,
     private val connectionManager: ConnectionManager,
-    private val communicationQueue: CommunicationQueue
+    private val communicationQueue: CommunicationQueue,
+    private val lanShareManager: LanShareManager
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val peerFlushMutexes = ConcurrentHashMap<String, Mutex>()
     private var previousConnectedPeers: Set<String> = emptySet()
+
+    @Volatile
+    private var activeChatPeerId: String? = null
 
     private val _incomingChatEvents = MutableSharedFlow<IncomingChatEvent>(extraBufferCapacity = 64)
     val incomingChatEvents: SharedFlow<IncomingChatEvent> = _incomingChatEvents.asSharedFlow()
@@ -86,6 +92,14 @@ class MessagingManager @Inject constructor(
         recoverAndEnqueuePending()
         observeInboundFrames()
         observePeerConnections()
+        startBackgroundQueueSeekLoop()
+    }
+
+    fun setActiveChatPeer(peerId: String?) {
+        activeChatPeerId = peerId
+        if (peerId != null && !connectionManager.isPeerConnected(peerId)) {
+            communicationQueue.enqueue(peerId, reason = "chat_open", immediate = true)
+        }
     }
 
     fun observeAllMessages(): Flow<List<MessageEntity>> = messageRepository.observeAll()
@@ -148,6 +162,7 @@ class MessagingManager @Inject constructor(
                 return@withLock
             }
 
+            var allSent = true
             for (msg in pending) {
                 messageRepository.updateStatus(msg.id, MessageStatus.SENDING)
                 val payload = ChatWireCodec.encode(msg.id, msg.timestamp, msg.text)
@@ -156,10 +171,44 @@ class MessagingManager @Inject constructor(
                     messageRepository.updateStatus(msg.id, MessageStatus.SENT)
                     AuditLogger.traffic("Messaging", "Tx msg (${msg.text.length}c) to ${peerId.take(8)}…")
                 } else {
+                    allSent = false
                     messageRepository.updateStatus(msg.id, MessageStatus.QUEUED)
                     communicationQueue.enqueue(peerId, reason = "tx_retry", immediate = true)
                     AuditLogger.w("Messaging", "Tx failed; re-queued msg for ${peerId.take(8)}…")
                     break
+                }
+            }
+
+            // Background send-then-disconnect when chat is not open and no LAN Share is active
+            val hasLanShare = lanShareManager.isEnabledForPeer(peerId) ||
+                lanShareManager.remoteOffers.value.containsKey(peerId)
+            if (allSent && activeChatPeerId != peerId && !hasLanShare) {
+                delay(1_500L)
+                if (activeChatPeerId != peerId &&
+                    messageRepository.getPendingForPeer(peerId).isEmpty() &&
+                    !lanShareManager.isEnabledForPeer(peerId) &&
+                    !lanShareManager.remoteOffers.value.containsKey(peerId)
+                ) {
+                    connectionManager.disconnectPeer(peerId)
+                    AuditLogger.tor("Messaging", "Background flush complete; disconnected ${peerId.take(8)}…")
+                }
+            }
+        }
+    }
+
+    private fun startBackgroundQueueSeekLoop() {
+        scope.launch {
+            while (true) {
+                delay(45_000L)
+                runCatching {
+                    val pendingPeers = messageRepository.getPeersWithPendingMessages()
+                    pendingPeers.forEach { peerId ->
+                        if (connectionManager.isPeerConnected(peerId)) {
+                            flushPendingForPeer(peerId, connectIfOffline = false)
+                        } else {
+                            communicationQueue.enqueue(peerId, reason = "bg_queue_seek", immediate = false)
+                        }
+                    }
                 }
             }
         }
@@ -190,6 +239,7 @@ class MessagingManager @Inject constructor(
     }
 
     private suspend fun handleIncomingData(peerId: String, payload: ByteArray) {
+        if (LanShareManager.isLanSharePayload(payload)) return
         val decoded = ChatWireCodec.decode(payload)
         val inserted = messageRepository.insertIfAbsent(
             MessageEntity(
