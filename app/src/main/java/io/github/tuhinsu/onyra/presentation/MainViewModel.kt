@@ -473,6 +473,7 @@ class MainViewModel @Inject constructor(
 
     fun setActiveChatPeer(peerId: String?) {
         messageNotificationService.setActiveChatPeer(peerId)
+        messagingManager.setActiveChatPeer(peerId)
     }
 
     fun sendMessage(peerId: String, text: String) {
