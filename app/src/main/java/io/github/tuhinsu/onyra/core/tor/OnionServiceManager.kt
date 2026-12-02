@@ -5,6 +5,9 @@ import io.github.tuhinsu.onyra.core.security.AuditLogger
 import io.github.tuhinsu.onyra.data.db.entity.OnionServiceEntity
 import io.github.tuhinsu.onyra.data.db.entity.OnionServiceStatus
 import io.github.tuhinsu.onyra.data.repository.PeerRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withTimeoutOrNull
 import javax.inject.Inject
@@ -21,24 +24,35 @@ class OnionServiceManager @Inject constructor(
     private val keystoreManager: KeystoreManager,
     private val peerRepository: PeerRepository
 ) {
+    private val _pairingDescriptorStatus = MutableStateFlow("Idle")
+    val pairingDescriptorStatus: StateFlow<String> = _pairingDescriptorStatus.asStateFlow()
+
     /**
      * Creates an ephemeral v3 onion service strictly for QR pairing.
      */
     suspend fun createEphemeralPairingService(): OnionCreationResult {
+        _pairingDescriptorStatus.value = "Creating ephemeral .onion…"
         val result = controlClient.addOnion(
             privateKeySpec = "NEW:ED25519-V3",
             virtualPort = VIRTUAL_PORT,
             targetEndpoint = inboundServer.torForwardTarget()
         )
-        // Wait up to 30s for Tor to publish the v3 descriptor so peers can reach it immediately
-        withTimeoutOrNull(30_000L) {
+        AuditLogger.tor("OnionService", "Created ${AuditLogger.redactOnion(result.onionAddress)} -> ${inboundServer.torForwardTarget()}")
+        _pairingDescriptorStatus.value = "Uploading v3 descriptor to Tor HSDir…"
+        val uploaded = withTimeoutOrNull(30_000L) {
             controlClient.events.firstOrNull { line ->
                 line.contains("HS_DESC") &&
                     line.contains("UPLOADED") &&
                     line.contains(result.serviceId)
             }
         }
-        AuditLogger.tor("OnionService", "Pairing service ready: ${AuditLogger.redactOnion(result.onionAddress)}")
+        if (uploaded != null) {
+            _pairingDescriptorStatus.value = "Descriptor UPLOADED ✓ Listening on Tor"
+            AuditLogger.tor("OnionService", "HS_DESC UPLOADED for ${AuditLogger.redactOnion(result.onionAddress)}")
+        } else {
+            _pairingDescriptorStatus.value = "Descriptor upload pending (Tor still propagating)"
+            AuditLogger.security("OnionService", "HS_DESC UPLOADED not seen within 30s")
+        }
         return result
     }
 

@@ -66,12 +66,18 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import io.github.tuhinsu.onyra.core.security.AuditLogger
+import io.github.tuhinsu.onyra.core.security.LogCategory
+import io.github.tuhinsu.onyra.core.security.LogEntry
 import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
 import io.github.tuhinsu.onyra.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
 import io.github.tuhinsu.onyra.presentation.theme.OnyraOnlineGreen
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import androidx.compose.ui.text.font.FontFamily
 import java.util.concurrent.Executors
 
 @Composable
@@ -89,6 +95,7 @@ fun FlagSecureEffect() {
 @Composable
 fun QrPairingScreen(
     torState: TorBootstrapState,
+    descriptorStatus: String,
     qrPayload: String?,
     qrExpiresAt: Long,
     isGeneratingQr: Boolean,
@@ -117,6 +124,17 @@ fun QrPairingScreen(
 
     val isTorReady = torState is TorBootstrapState.Ready
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var liveLogs by remember { mutableStateOf<List<LogEntry>>(emptyList()) }
+
+    // Poll recent pairing/Tor logs off-thread ONLY while Pair screen is open
+    LaunchedEffect(Unit) {
+        while (true) {
+            liveLogs = withContext(Dispatchers.Default) {
+                AuditLogger.snapshot().take(8)
+            }
+            delay(1_500L)
+        }
+    }
 
     // Auto-generate QR once Tor becomes Ready (never show QR before ready to connect)
     LaunchedEffect(isTorReady, showScanner, qrPayload) {
@@ -344,6 +362,11 @@ fun QrPairingScreen(
                         color = OnyraOnlineGreen,
                         fontWeight = FontWeight.SemiBold
                     )
+                    Text(
+                        descriptorStatus,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
                     OutlinedButton(onClick = onGenerateQr, shape = RoundedCornerShape(12.dp)) {
                         Text("Refresh QR")
                     }
@@ -376,6 +399,45 @@ fun QrPairingScreen(
                         onQrScanned(raw)
                     }
                 )
+            }
+        }
+
+        // Live Both-Sides Diagnostic Log Card (Tx/Rx & Tor status)
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    "Live Connection Log (Sending / Receiving)",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "Receiver status: $descriptorStatus",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+                if (liveLogs.isEmpty()) {
+                    Text("No events yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                } else {
+                    liveLogs.forEach { entry ->
+                        val color = when (entry.category) {
+                            LogCategory.SECURITY -> MaterialTheme.colorScheme.error
+                            LogCategory.TRAFFIC -> MaterialTheme.colorScheme.secondary
+                            LogCategory.TOR -> MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                        Text(
+                            "[${entry.component}] ${entry.message}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = color,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
             }
         }
     }

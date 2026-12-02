@@ -7,6 +7,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.tuhinsu.onyra.core.network.WireGuardMeshManager
 import io.github.tuhinsu.onyra.core.protocol.FrameType
+import io.github.tuhinsu.onyra.core.tor.OnionServiceManager
 import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
 import io.github.tuhinsu.onyra.core.tor.TorManager
 import io.github.tuhinsu.onyra.data.db.entity.KeyVersionEntity
@@ -48,6 +49,7 @@ class MainViewModel @Inject constructor(
     @ApplicationContext private val context: Context,
     private val identityManager: IdentityManager,
     private val torManager: TorManager,
+    private val onionServiceManager: OnionServiceManager,
     private val peerRepository: PeerRepository,
     private val keyRepository: KeyRepository,
     private val rotationRepository: RotationRepository,
@@ -62,6 +64,7 @@ class MainViewModel @Inject constructor(
     val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
     val connectedPeerIds: StateFlow<Set<String>> = connectionManager.connectedPeerIds
     val pendingInboundPairing = pairingManager.pendingInboundPairing
+    val pairingDescriptorStatus: StateFlow<String> = onionServiceManager.pairingDescriptorStatus
 
     val trustedPeers: StateFlow<List<PeerEntity>> = peerRepository.observeTrustedPeers()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

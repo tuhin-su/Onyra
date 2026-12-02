@@ -154,8 +154,8 @@ class PairingManager @Inject constructor(
         val acceptedPeerOnion = try {
             var lastErr: Throwable? = null
             var connectedSocket: android.net.LocalSocket? = null
-            for (attempt in 1..5) {
-                onProgress("Building Tor circuit to peer (attempt $attempt/5)…")
+            for (attempt in 1..2) {
+                onProgress("Building Tor circuit (attempt $attempt/2)…")
                 try {
                     connectedSocket = socksConnector.connectOnion(
                         onionAddress = invite.onionAddress,
@@ -167,10 +167,10 @@ class PairingManager @Inject constructor(
                     break
                 } catch (t: Throwable) {
                     lastErr = t
-                    AuditLogger.security("PairingSock", "Tor SOCKS attempt $attempt/5 failed", t)
-                    if (attempt < 5) {
-                        onProgress("Waiting for Tor onion descriptor… retrying ($attempt/5)")
-                        delay(4_000L)
+                    AuditLogger.security("PairingSock", "Tor SOCKS attempt $attempt/2 failed", t)
+                    if (attempt < 2) {
+                        onProgress("Retrying Tor circuit (2/2)… (${t.message})")
+                        delay(3_000L)
                     }
                 }
             }

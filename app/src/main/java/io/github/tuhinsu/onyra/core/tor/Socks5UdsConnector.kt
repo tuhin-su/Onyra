@@ -2,6 +2,7 @@ package io.github.tuhinsu.onyra.core.tor
 
 import android.net.LocalSocket
 import android.net.LocalSocketAddress
+import io.github.tuhinsu.onyra.core.security.AuditLogger
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.DataInputStream
@@ -39,6 +40,7 @@ class Socks5UdsConnector @Inject constructor(
                 )
             )
             socket.soTimeout = connectTimeoutMs
+            AuditLogger.tor("Socks5Tx", "Connected to tor-socks.sock")
             val out = socket.outputStream
             val input = DataInputStream(socket.inputStream)
 
@@ -81,13 +83,17 @@ class Socks5UdsConnector @Inject constructor(
             req[6 + hostBytes.size] = (port and 0xFF).toByte()
             out.write(req)
             out.flush()
+            AuditLogger.tor("Socks5Tx", "Sent CONNECT to ${AuditLogger.redactOnion(cleanHost)}:$port")
 
             val replyHeader = ByteArray(4)
             input.readFully(replyHeader)
             val code = replyHeader[1].toInt() and 0xFF
             if (code != 0) {
-                throw IOException("Tor SOCKS5 CONNECT failed: ${describeSocksError(code)} (code=$code)")
+                val desc = describeSocksError(code)
+                AuditLogger.security("Socks5Tx", "Tor CONNECT failed: $desc (code=$code)")
+                throw IOException("Tor SOCKS5 CONNECT failed: $desc (code=$code)")
             }
+            AuditLogger.tor("Socks5Tx", "Tor rendezvous circuit connected!")
 
             // Drain bound address bytes
             when (replyHeader[3].toInt() and 0xFF) {

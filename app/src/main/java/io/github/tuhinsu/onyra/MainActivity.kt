@@ -100,6 +100,7 @@ class MainActivity : ComponentActivity() {
                 val qrPayload by vm.qrPayload.collectAsStateWithLifecycle()
                 val qrExpiresAt by vm.qrExpiresAt.collectAsStateWithLifecycle()
                 val isGeneratingQr by vm.isGeneratingQr.collectAsStateWithLifecycle()
+                val descriptorStatus by vm.pairingDescriptorStatus.collectAsStateWithLifecycle()
                 val pairingProgress by vm.pairingProgress.collectAsStateWithLifecycle()
                 val pairingError by vm.pairingError.collectAsStateWithLifecycle()
                 val scannedCandidate by vm.scannedCandidate.collectAsStateWithLifecycle()
@@ -307,6 +308,7 @@ class MainActivity : ComponentActivity() {
                                     }
                                     OnyraTab.PAIR -> QrPairingScreen(
                                         torState = torState,
+                                        descriptorStatus = descriptorStatus,
                                         qrPayload = qrPayload,
                                         qrExpiresAt = qrExpiresAt,
                                         isGeneratingQr = isGeneratingQr,

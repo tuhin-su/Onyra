@@ -104,8 +104,10 @@ class ConnectionManager @Inject constructor(
 
     private suspend fun handleInboundTransport(transport: StreamTransport) {
         try {
+            AuditLogger.tor("InboundRx", "Inbound Tor stream accepted")
             val localIdentity = identityManager.getOrCreateIdentity()
             val first = BinaryFrameCodec.readFrame(transport.inputStream)
+            AuditLogger.traffic("InboundRx", "Received ${first.type.name} (${first.payload.size}B)")
 
             if (first.type == FrameType.PAIRING_REQUEST) {
                 val (respType, respPayload) = pairingManager.handleInboundPairingRequest(first.payload)
