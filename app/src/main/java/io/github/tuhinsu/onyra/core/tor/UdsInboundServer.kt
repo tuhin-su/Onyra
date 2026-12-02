@@ -36,7 +36,10 @@ class UdsInboundServer @Inject constructor() {
     fun start(onIncomingConnection: suspend (StreamTransport) -> Unit) {
         if (acceptJob?.isActive == true) return
 
-        val server = ServerSocket(0, 64, InetAddress.getLoopbackAddress())
+        // Explicitly bind IPv4 127.0.0.1 (InetAddress.getLoopbackAddress() can return IPv6 ::1 on Android,
+        // which does not accept Tor's IPv4 127.0.0.1 forward connections).
+        val ipv4Loopback = InetAddress.getByAddress(byteArrayOf(127, 0, 0, 1))
+        val server = ServerSocket(0, 64, ipv4Loopback)
         loopbackServer = server
         activeTarget = "127.0.0.1:${server.localPort}"
 

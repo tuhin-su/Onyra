@@ -63,7 +63,7 @@ class TorControlClient @Inject constructor() {
         require(authResp.lastOrNull()?.startsWith("250") == true) {
             "Tor control cookie authentication failed"
         }
-        sendCommand("SETEVENTS STATUS_CLIENT CIRC HS_DESC")
+        sendCommand("SETEVENTS STATUS_CLIENT CIRC HS_DESC STREAM")
         AuditLogger.i("TorControl", "Authenticated to Tor control UDS")
     }
 
@@ -127,6 +127,7 @@ class TorControlClient @Inject constructor() {
                 val line = r.readLine() ?: break
                 if (line.startsWith("650")) {
                     _events.tryEmit(line)
+                    logTorEvent(line)
                     continue
                 }
                 currentLines.add(line)
@@ -144,6 +145,17 @@ class TorControlClient @Inject constructor() {
                 p.completeExceptionally(IllegalStateException("Tor control socket closed"))
             }
         }
+    }
+
+    private val onionIdRegex = Regex("""[a-z2-7]{56}(?:\.onion)?""")
+
+    private fun logTorEvent(line: String) {
+        val shouldLog = line.startsWith("650 STREAM ") ||
+            line.startsWith("650 HS_DESC ") ||
+            (line.startsWith("650 CIRC ") && (line.contains(" FAILED ") || line.contains(" CLOSED ")))
+        if (!shouldLog) return
+        val redacted = onionIdRegex.replace(line) { m -> "${m.value.take(4)}...redacted" }
+        AuditLogger.tor("TorEvent", redacted)
     }
 
     fun disconnect() {
