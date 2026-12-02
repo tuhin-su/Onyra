@@ -332,7 +332,7 @@ class MainActivity : ComponentActivity() {
                                         revokedKeys = revokedKeys,
                                         onToggleBackgroundMesh = vm::setBackgroundMeshEnabled,
                                         onChangeThemeMode = vm::setThemeMode,
-                                        onRestartMesh = vm::startService,
+                                        onRestartMesh = vm::restartService,
                                         onOpenLogs = { showLogs = true }
                                     )
                                 }

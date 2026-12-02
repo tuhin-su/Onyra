@@ -57,6 +57,10 @@ class ConnectionForegroundService : Service() {
             shutdownSafely()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_RESTART) {
+            connectionManager.stopAll()
+            torManager.restart()
+        }
 
         startForeground(NOTIFICATION_ID, buildNotification("Starting Tor & private UDS..."))
         startMeshStack()
@@ -214,9 +218,19 @@ class ConnectionForegroundService : Service() {
         const val NOTIFICATION_ID = 1001
         const val APPROVAL_NOTIFICATION_ID = 1002
         const val ACTION_STOP = "io.github.tuhinsu.onyra.STOP_SERVICE"
+        const val ACTION_RESTART = "io.github.tuhinsu.onyra.RESTART_SERVICE"
 
         fun start(context: Context) {
             val intent = Intent(context, ConnectionForegroundService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun restart(context: Context) {
+            val intent = Intent(context, ConnectionForegroundService::class.java).setAction(ACTION_RESTART)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {

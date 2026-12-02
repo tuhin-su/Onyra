@@ -88,21 +88,28 @@ class MainViewModel @Inject constructor(
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val prefs = context.getSharedPreferences("onyra_ui_prefs", Context.MODE_PRIVATE)
+
     private val _messagesByPeer = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
     val messagesByPeer: StateFlow<Map<String, List<ChatMessage>>> = _messagesByPeer.asStateFlow()
 
-    private val _backgroundMeshEnabled = MutableStateFlow(true)
+    private val _backgroundMeshEnabled = MutableStateFlow(prefs.getBoolean("bg_mesh", true))
     val backgroundMeshEnabled: StateFlow<Boolean> = _backgroundMeshEnabled.asStateFlow()
 
-    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    private val _themeMode = MutableStateFlow(
+        runCatching { ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name)!!) }
+            .getOrDefault(ThemeMode.SYSTEM)
+    )
     val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
 
     init {
         viewModelScope.launch {
             _localIdentity.value = identityManager.getOrCreateIdentity()
         }
-        // Auto-start background Tor mesh service like WhatsApp/Telegram persistent connection
-        ConnectionForegroundService.start(context)
+        // Auto-start background Tor mesh service if enabled in Settings
+        if (_backgroundMeshEnabled.value) {
+            ConnectionForegroundService.start(context)
+        }
         viewModelScope.launch {
             connectionManager.incomingMessages.collect { incoming ->
                 if (incoming.frame.type == FrameType.DATA) {
@@ -127,11 +134,19 @@ class MainViewModel @Inject constructor(
     }
 
     fun startService() {
+        prefs.edit().putBoolean("bg_mesh", true).apply()
         _backgroundMeshEnabled.value = true
         ConnectionForegroundService.start(context)
     }
 
+    fun restartService() {
+        prefs.edit().putBoolean("bg_mesh", true).apply()
+        _backgroundMeshEnabled.value = true
+        ConnectionForegroundService.restart(context)
+    }
+
     fun stopService() {
+        prefs.edit().putBoolean("bg_mesh", false).apply()
         _backgroundMeshEnabled.value = false
         ConnectionForegroundService.stop(context)
     }
@@ -141,6 +156,7 @@ class MainViewModel @Inject constructor(
     }
 
     fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString("theme_mode", mode.name).apply()
         _themeMode.value = mode
     }
 
@@ -179,9 +195,11 @@ class MainViewModel @Inject constructor(
         _scannedCandidate.value = null
         viewModelScope.launch {
             runCatching { pairingManager.confirmAndTrustPeer(candidate, displayName) }
-                .onSuccess {
-                    _statusBanner.value = "Saved ${it.displayName} to Contacts"
+                .onSuccess { peer ->
+                    _statusBanner.value = "Paired with ${peer.displayName} — connecting..."
                     onSaved()
+                    // Automatically open duplex Tor session so chat goes ONLINE
+                    launch { runCatching { connectionManager.connectToPeer(peer.peerId) } }
                 }
                 .onFailure { _statusBanner.value = "Pairing failed: ${it.message}" }
         }
