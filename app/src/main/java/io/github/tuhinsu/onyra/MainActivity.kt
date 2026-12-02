@@ -100,6 +100,8 @@ class MainActivity : ComponentActivity() {
                 val qrPayload by vm.qrPayload.collectAsStateWithLifecycle()
                 val qrExpiresAt by vm.qrExpiresAt.collectAsStateWithLifecycle()
                 val isGeneratingQr by vm.isGeneratingQr.collectAsStateWithLifecycle()
+                val pairingProgress by vm.pairingProgress.collectAsStateWithLifecycle()
+                val pairingError by vm.pairingError.collectAsStateWithLifecycle()
                 val scannedCandidate by vm.scannedCandidate.collectAsStateWithLifecycle()
                 val inboundPairing by vm.pendingInboundPairing.collectAsStateWithLifecycle()
                 val messagesByPeer by vm.messagesByPeer.collectAsStateWithLifecycle()
@@ -308,6 +310,8 @@ class MainActivity : ComponentActivity() {
                                         qrPayload = qrPayload,
                                         qrExpiresAt = qrExpiresAt,
                                         isGeneratingQr = isGeneratingQr,
+                                        pairingProgress = pairingProgress,
+                                        pairingError = pairingError,
                                         scannedCandidate = scannedCandidate,
                                         onStartMesh = vm::startService,
                                         onGenerateQr = vm::generateQrInvitation,
@@ -315,7 +319,8 @@ class MainActivity : ComponentActivity() {
                                         onConfirmPairing = { alias ->
                                             vm.confirmPairing(alias) { activeTab = OnyraTab.CHATS }
                                         },
-                                        onDismissCandidate = vm::clearScannedCandidate
+                                        onDismissCandidate = vm::clearScannedCandidate,
+                                        onClearPairingError = vm::clearPairingError
                                     )
                                     OnyraTab.ROTATIONS -> RotationScreen(
                                         pendingApprovals = pendingApprovals,

@@ -82,6 +82,12 @@ class MainViewModel @Inject constructor(
     private val _isGeneratingQr = MutableStateFlow(false)
     val isGeneratingQr: StateFlow<Boolean> = _isGeneratingQr.asStateFlow()
 
+    private val _pairingProgress = MutableStateFlow<String?>(null)
+    val pairingProgress: StateFlow<String?> = _pairingProgress.asStateFlow()
+
+    private val _pairingError = MutableStateFlow<String?>(null)
+    val pairingError: StateFlow<String?> = _pairingError.asStateFlow()
+
     private val _scannedCandidate = MutableStateFlow<VerifiedPairingCandidate?>(null)
     val scannedCandidate: StateFlow<VerifiedPairingCandidate?> = _scannedCandidate.asStateFlow()
 
@@ -193,16 +199,31 @@ class MainViewModel @Inject constructor(
     fun confirmPairing(displayName: String, onSaved: () -> Unit = {}) {
         val candidate = _scannedCandidate.value ?: return
         _scannedCandidate.value = null
+        _pairingError.value = null
+        _pairingProgress.value = "Starting Tor pairing…"
         viewModelScope.launch {
-            runCatching { pairingManager.confirmAndTrustPeer(candidate, displayName) }
+            runCatching {
+                pairingManager.confirmAndTrustPeer(candidate, displayName) { step ->
+                    _pairingProgress.value = step
+                }
+            }
                 .onSuccess { peer ->
+                    _pairingProgress.value = null
                     _statusBanner.value = "Paired with ${peer.displayName} — connecting..."
                     onSaved()
                     // Automatically open duplex Tor session so chat goes ONLINE
                     launch { runCatching { connectionManager.connectToPeer(peer.peerId) } }
                 }
-                .onFailure { _statusBanner.value = "Pairing failed: ${it.message}" }
+                .onFailure {
+                    _pairingProgress.value = null
+                    _pairingError.value = it.message ?: "Pairing failed"
+                    _statusBanner.value = "Pairing failed: ${it.message}"
+                }
         }
+    }
+
+    fun clearPairingError() {
+        _pairingError.value = null
     }
 
     fun clearScannedCandidate() {

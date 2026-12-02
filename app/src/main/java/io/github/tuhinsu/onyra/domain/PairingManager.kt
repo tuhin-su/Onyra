@@ -125,7 +125,8 @@ class PairingManager @Inject constructor(
      */
     suspend fun confirmAndTrustPeer(
         candidate: VerifiedPairingCandidate,
-        displayName: String
+        displayName: String,
+        onProgress: (String) -> Unit = {}
     ): PeerEntity {
         val invite = candidate.invitation
         val localIdentity = identityManager.getOrCreateIdentity()
@@ -133,6 +134,7 @@ class PairingManager @Inject constructor(
             AuditLogger.security("PairingGuard", "Blocked self-pairing QR attempt")
             throw IllegalArgumentException("Cannot pair with your own device")
         }
+        onProgress("Creating your per-contact Tor v3 onion service…")
         val myPeerOnion = onionServiceManager.provisionRawPeerOnion(invite.deviceId, 1)
 
         val requestUnsigned = PairingInvitation(
@@ -152,7 +154,8 @@ class PairingManager @Inject constructor(
         val acceptedPeerOnion = try {
             var lastErr: Throwable? = null
             var connectedSocket: android.net.LocalSocket? = null
-            for (attempt in 1..3) {
+            for (attempt in 1..5) {
+                onProgress("Building Tor circuit to peer (attempt $attempt/5)…")
                 try {
                     connectedSocket = socksConnector.connectOnion(
                         onionAddress = invite.onionAddress,
@@ -163,11 +166,17 @@ class PairingManager @Inject constructor(
                     break
                 } catch (t: Throwable) {
                     lastErr = t
-                    AuditLogger.security("PairingSock", "Tor SOCKS attempt $attempt failed", t)
-                    if (attempt < 3) delay(3_000L)
+                    AuditLogger.security("PairingSock", "Tor SOCKS attempt $attempt/5 failed", t)
+                    if (attempt < 5) {
+                        onProgress("Waiting for Tor onion descriptor… retrying ($attempt/5)")
+                        delay(4_000L)
+                    }
                 }
             }
-            val socket = connectedSocket ?: throw (lastErr ?: IllegalStateException("Tor SOCKS connection failed"))
+            val socket = connectedSocket ?: throw IllegalStateException(
+                "Could not reach peer over Tor (${lastErr?.message ?: "SOCKS error"}). Keep both phones on Tor Ready and QR screen open."
+            )
+            onProgress("Connected! Waiting for peer to tap Accept…")
             LocalSocketTransport(socket).use { transport ->
                 val reqFrame = BinaryFrame(
                     type = FrameType.PAIRING_REQUEST,

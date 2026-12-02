@@ -92,12 +92,15 @@ fun QrPairingScreen(
     qrPayload: String?,
     qrExpiresAt: Long,
     isGeneratingQr: Boolean,
+    pairingProgress: String?,
+    pairingError: String?,
     scannedCandidate: VerifiedPairingCandidate?,
     onStartMesh: () -> Unit,
     onGenerateQr: () -> Unit,
     onQrScanned: (String) -> Unit,
     onConfirmPairing: (String) -> Unit,
-    onDismissCandidate: () -> Unit
+    onDismissCandidate: () -> Unit,
+    onClearPairingError: () -> Unit
 ) {
     FlagSecureEffect()
     val context = LocalContext.current
@@ -190,6 +193,58 @@ fun QrPairingScreen(
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) { Text("Scan Peer QR") }
+                }
+            }
+        }
+
+        if (pairingProgress != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "Pairing over Tor…",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    Text(
+                        pairingProgress,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer
+                    )
+                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                }
+            }
+        }
+
+        if (pairingError != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "Pairing Failed",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Text(
+                        pairingError,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    OutlinedButton(onClick = onClearPairingError) { Text("Dismiss") }
                 }
             }
         }
