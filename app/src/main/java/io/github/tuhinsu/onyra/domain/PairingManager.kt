@@ -85,8 +85,9 @@ class PairingManager @Inject constructor(
     }
 
     /**
-     * Connects to the peer's pairing onion over Tor UDS SOCKS5, verifies mutual auth,
-     * and persists the trusted peer only after explicit user confirmation.
+     * Saves the Ed25519-verified peer immediately after explicit user confirmation,
+     * then provisions the per-contact onion service and attempts Tor handshake
+     * non-blockingly if Tor is ready.
      */
     suspend fun confirmAndTrustPeer(
         candidate: VerifiedPairingCandidate,
@@ -94,31 +95,6 @@ class PairingManager @Inject constructor(
     ): PeerEntity {
         val invite = candidate.invitation
         val localIdentity = identityManager.getOrCreateIdentity()
-
-        // Connect through Tor SOCKS5 UDS with peer isolation and perform mutual handshake
-        val socket = socksConnector.connectOnion(
-            onionAddress = invite.onionAddress,
-            port = OnionServiceManager.VIRTUAL_PORT,
-            isolationKey = invite.deviceId
-        )
-        LocalSocketTransport(socket).use { transport ->
-            val eph = SessionCrypto.generateEphemeralX25519()
-            val handshakeFrame = BinaryFrame(
-                type = FrameType.HANDSHAKE,
-                sessionId = ByteArray(16),
-                sequenceNumber = 1L,
-                payload = eph.publicKey + localIdentity.publicKeyBytes
-            )
-            BinaryFrameCodec.writeFrame(transport.outputStream, handshakeFrame)
-            val reply = BinaryFrameCodec.readFrame(transport.inputStream)
-            require(reply.type == FrameType.HANDSHAKE || reply.type == FrameType.AUTHENTICATION) {
-                "Unexpected pairing handshake response"
-            }
-        }
-
-        // Provision dedicated per-contact local onion service
-        onionServiceManager.createPeerOnionService(invite.deviceId, 1)
-
         val now = System.currentTimeMillis()
         val peer = PeerEntity(
             peerId = invite.deviceId,
@@ -144,6 +120,30 @@ class PairingManager @Inject constructor(
                 createdAt = now
             )
         )
+
+        // Best-effort local per-contact onion service + initial Tor handshake if Tor is up.
+        runCatching {
+            onionServiceManager.createPeerOnionService(invite.deviceId, 1)
+        }
+        runCatching {
+            val socket = socksConnector.connectOnion(
+                onionAddress = invite.onionAddress,
+                port = OnionServiceManager.VIRTUAL_PORT,
+                isolationKey = invite.deviceId
+            )
+            LocalSocketTransport(socket).use { transport ->
+                val eph = SessionCrypto.generateEphemeralX25519()
+                val handshakeFrame = BinaryFrame(
+                    type = FrameType.HANDSHAKE,
+                    sessionId = ByteArray(16),
+                    sequenceNumber = 1L,
+                    payload = eph.publicKey + localIdentity.publicKeyBytes
+                )
+                BinaryFrameCodec.writeFrame(transport.outputStream, handshakeFrame)
+                BinaryFrameCodec.readFrame(transport.inputStream)
+            }
+        }
+
         return peer
     }
 }

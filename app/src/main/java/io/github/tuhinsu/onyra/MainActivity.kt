@@ -178,7 +178,9 @@ class MainActivity : ComponentActivity() {
                                     scannedCandidate = scannedCandidate,
                                     onGenerateQr = vm::generateQrInvitation,
                                     onQrScanned = vm::onQrScanned,
-                                    onConfirmPairing = vm::confirmPairing,
+                                    onConfirmPairing = { alias ->
+                                        vm.confirmPairing(alias) { activeTab = OnyraTab.CHATS }
+                                    },
                                     onDismissCandidate = vm::clearScannedCandidate
                                 )
                                 OnyraTab.ROTATIONS -> RotationScreen(

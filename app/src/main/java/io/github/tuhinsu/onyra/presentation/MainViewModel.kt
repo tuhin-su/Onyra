@@ -122,18 +122,20 @@ class MainViewModel @Inject constructor(
     }
 
     fun onQrScanned(rawJson: String) {
+        if (_scannedCandidate.value != null) return
         runCatching { pairingManager.validateScannedInvitation(rawJson) }
             .onSuccess { _scannedCandidate.value = it }
             .onFailure { _statusBanner.value = "Invalid QR: ${it.message}" }
     }
 
-    fun confirmPairing(displayName: String) {
+    fun confirmPairing(displayName: String, onSaved: () -> Unit = {}) {
         val candidate = _scannedCandidate.value ?: return
+        _scannedCandidate.value = null
         viewModelScope.launch {
             runCatching { pairingManager.confirmAndTrustPeer(candidate, displayName) }
                 .onSuccess {
-                    _scannedCandidate.value = null
-                    _statusBanner.value = "Paired with ${it.displayName}"
+                    _statusBanner.value = "Saved ${it.displayName} to Contacts"
+                    onSaved()
                 }
                 .onFailure { _statusBanner.value = "Pairing failed: ${it.message}" }
         }
