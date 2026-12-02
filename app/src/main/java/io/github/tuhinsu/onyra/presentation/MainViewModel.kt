@@ -3,6 +3,8 @@ package io.github.tuhinsu.onyra.presentation
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import io.github.tuhinsu.onyra.core.network.WireGuardMeshManager
 import io.github.tuhinsu.onyra.core.protocol.FrameType
 import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
@@ -21,15 +23,23 @@ import io.github.tuhinsu.onyra.domain.PairingManager
 import io.github.tuhinsu.onyra.domain.RotationManager
 import io.github.tuhinsu.onyra.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.service.ConnectionForegroundService
-import dagger.hilt.android.lifecycle.HiltViewModel
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.UUID
 import javax.inject.Inject
+
+data class ChatMessage(
+    val id: String = UUID.randomUUID().toString(),
+    val peerId: String,
+    val text: String,
+    val isOutgoing: Boolean,
+    val timestamp: Long = System.currentTimeMillis()
+)
 
 @HiltViewModel
 class MainViewModel @Inject constructor(
@@ -70,9 +80,33 @@ class MainViewModel @Inject constructor(
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
+    private val _messagesByPeer = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
+    val messagesByPeer: StateFlow<Map<String, List<ChatMessage>>> = _messagesByPeer.asStateFlow()
+
     init {
         viewModelScope.launch {
             _localIdentity.value = identityManager.getOrCreateIdentity()
+        }
+        viewModelScope.launch {
+            connectionManager.incomingMessages.collect { incoming ->
+                if (incoming.frame.type == FrameType.DATA) {
+                    val text = String(incoming.frame.payload, Charsets.UTF_8)
+                    appendMessage(
+                        ChatMessage(
+                            peerId = incoming.peerId,
+                            text = text,
+                            isOutgoing = false
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    private fun appendMessage(msg: ChatMessage) {
+        _messagesByPeer.update { current ->
+            val list = current[msg.peerId].orEmpty() + msg
+            current + (msg.peerId to list)
         }
     }
 
@@ -133,9 +167,23 @@ class MainViewModel @Inject constructor(
     }
 
     fun sendMessage(peerId: String, text: String) {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            val sent = connectionManager.sendData(peerId, text.toByteArray(Charsets.UTF_8), FrameType.DATA)
-            _statusBanner.value = if (sent) "Encrypted message queued" else "Peer offline"
+            val sent = connectionManager.sendData(peerId, trimmed.toByteArray(Charsets.UTF_8), FrameType.DATA)
+            if (sent) {
+                appendMessage(ChatMessage(peerId = peerId, text = trimmed, isOutgoing = true))
+            } else {
+                _statusBanner.value = "Peer offline — start mesh or wait for Tor connection"
+            }
+        }
+    }
+
+    fun connectPeer(peerId: String) {
+        viewModelScope.launch {
+            runCatching { connectionManager.connectToPeer(peerId) }
+                .onSuccess { _statusBanner.value = "Connected over Tor v3" }
+                .onFailure { _statusBanner.value = "Connect failed: ${it.message}" }
         }
     }
 

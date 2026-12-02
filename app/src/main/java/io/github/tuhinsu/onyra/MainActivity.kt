@@ -7,11 +7,13 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Contacts
-import androidx.compose.material.icons.filled.Dashboard
+import androidx.compose.material.icons.automirrored.filled.Chat
+import androidx.compose.material.icons.filled.Hub
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.SyncLock
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -27,8 +29,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dagger.hilt.android.AndroidEntryPoint
 import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.presentation.MainViewModel
+import io.github.tuhinsu.onyra.presentation.screens.ChatScreen
 import io.github.tuhinsu.onyra.presentation.screens.ContactDetailsScreen
 import io.github.tuhinsu.onyra.presentation.screens.ContactsScreen
 import io.github.tuhinsu.onyra.presentation.screens.DashboardScreen
@@ -36,14 +40,13 @@ import io.github.tuhinsu.onyra.presentation.screens.QrPairingScreen
 import io.github.tuhinsu.onyra.presentation.screens.RotationScreen
 import io.github.tuhinsu.onyra.presentation.screens.SecuritySettingsScreen
 import io.github.tuhinsu.onyra.presentation.theme.QRMeshTheme
-import dagger.hilt.android.AndroidEntryPoint
 
-private enum class OnyraTab(val label: String) {
-    DASHBOARD("Dashboard"),
-    CONTACTS("Contacts"),
-    PAIR("Pair QR"),
-    ROTATIONS("Rotations"),
-    SECURITY("Security")
+private enum class OnyraTab {
+    CHATS,
+    MESH,
+    PAIR,
+    ROTATIONS,
+    SECURITY
 }
 
 @AndroidEntryPoint
@@ -62,10 +65,12 @@ class MainActivity : ComponentActivity() {
                 val revokedKeys by vm.revokedKeys.collectAsStateWithLifecycle()
                 val qrPayload by vm.qrPayload.collectAsStateWithLifecycle()
                 val scannedCandidate by vm.scannedCandidate.collectAsStateWithLifecycle()
+                val messagesByPeer by vm.messagesByPeer.collectAsStateWithLifecycle()
                 val banner by vm.statusBanner.collectAsStateWithLifecycle()
 
-                var activeTab by remember { mutableStateOf(OnyraTab.DASHBOARD) }
+                var activeTab by remember { mutableStateOf(OnyraTab.CHATS) }
                 var selectedPeer by remember { mutableStateOf<PeerEntity?>(null) }
+                var showPeerDetails by remember { mutableStateOf(false) }
                 val snackbarHostState = remember { SnackbarHostState() }
 
                 LaunchedEffect(banner) {
@@ -75,59 +80,90 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                Scaffold(
-                    snackbarHost = { SnackbarHost(snackbarHostState) },
-                    bottomBar = {
-                        NavigationBar {
-                            NavigationBarItem(
-                                selected = activeTab == OnyraTab.DASHBOARD,
-                                onClick = { selectedPeer = null; activeTab = OnyraTab.DASHBOARD },
-                                icon = { Icon(Icons.Default.Dashboard, contentDescription = null) },
-                                label = { Text("Mesh") }
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == OnyraTab.CONTACTS,
-                                onClick = { selectedPeer = null; activeTab = OnyraTab.CONTACTS },
-                                icon = { Icon(Icons.Default.Contacts, contentDescription = null) },
-                                label = { Text("Contacts") }
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == OnyraTab.PAIR,
-                                onClick = { selectedPeer = null; activeTab = OnyraTab.PAIR },
-                                icon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null) },
-                                label = { Text("Pair") }
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == OnyraTab.ROTATIONS,
-                                onClick = { selectedPeer = null; activeTab = OnyraTab.ROTATIONS },
-                                icon = { Icon(Icons.Default.SyncLock, contentDescription = null) },
-                                label = { Text("Rotate") }
-                            )
-                            NavigationBarItem(
-                                selected = activeTab == OnyraTab.SECURITY,
-                                onClick = { selectedPeer = null; activeTab = OnyraTab.SECURITY },
-                                icon = { Icon(Icons.Default.Security, contentDescription = null) },
-                                label = { Text("Security") }
-                            )
-                        }
+                val currentPeer = selectedPeer?.let { sel ->
+                    peers.firstOrNull { it.peerId == sel.peerId } ?: sel
+                }
+
+                if (currentPeer != null && activeTab == OnyraTab.CHATS) {
+                    if (showPeerDetails) {
+                        ContactDetailsScreen(
+                            peer = currentPeer,
+                            isOnline = connectedIds.contains(currentPeer.peerId),
+                            onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
+                            onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
+                            onToggleWireGuard = { vm.toggleWireGuardOptIn(currentPeer, it) },
+                            onBack = { showPeerDetails = false }
+                        )
+                    } else {
+                        ChatScreen(
+                            peer = currentPeer,
+                            isOnline = connectedIds.contains(currentPeer.peerId),
+                            messages = messagesByPeer[currentPeer.peerId].orEmpty(),
+                            onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
+                            onConnectNow = { vm.connectPeer(currentPeer.peerId) },
+                            onOpenDetails = { showPeerDetails = true },
+                            onBack = { selectedPeer = null; showPeerDetails = false }
+                        )
                     }
-                ) { padding ->
-                    Column(modifier = Modifier.padding(padding)) {
-                        val currentPeer = selectedPeer?.let { sel ->
-                            peers.firstOrNull { it.peerId == sel.peerId } ?: sel
+                } else {
+                    Scaffold(
+                        snackbarHost = { SnackbarHost(snackbarHostState) },
+                        bottomBar = {
+                            NavigationBar {
+                                NavigationBarItem(
+                                    selected = activeTab == OnyraTab.CHATS,
+                                    onClick = { selectedPeer = null; activeTab = OnyraTab.CHATS },
+                                    icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null) },
+                                    label = { Text("Chats") }
+                                )
+                                NavigationBarItem(
+                                    selected = activeTab == OnyraTab.MESH,
+                                    onClick = { selectedPeer = null; activeTab = OnyraTab.MESH },
+                                    icon = { Icon(Icons.Default.Hub, contentDescription = null) },
+                                    label = { Text("Mesh") }
+                                )
+                                NavigationBarItem(
+                                    selected = activeTab == OnyraTab.PAIR,
+                                    onClick = { selectedPeer = null; activeTab = OnyraTab.PAIR },
+                                    icon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null) },
+                                    label = { Text("Pair") }
+                                )
+                                NavigationBarItem(
+                                    selected = activeTab == OnyraTab.ROTATIONS,
+                                    onClick = { selectedPeer = null; activeTab = OnyraTab.ROTATIONS },
+                                    icon = {
+                                        BadgedBox(
+                                            badge = {
+                                                if (pendingApprovals.isNotEmpty()) {
+                                                    Badge { Text("${pendingApprovals.size}") }
+                                                }
+                                            }
+                                        ) {
+                                            Icon(Icons.Default.SyncLock, contentDescription = null)
+                                        }
+                                    },
+                                    label = { Text("Rotate") }
+                                )
+                                NavigationBarItem(
+                                    selected = activeTab == OnyraTab.SECURITY,
+                                    onClick = { selectedPeer = null; activeTab = OnyraTab.SECURITY },
+                                    icon = { Icon(Icons.Default.Security, contentDescription = null) },
+                                    label = { Text("Security") }
+                                )
+                            }
                         }
-                        if (currentPeer != null && activeTab == OnyraTab.CONTACTS) {
-                            ContactDetailsScreen(
-                                peer = currentPeer,
-                                isOnline = connectedIds.contains(currentPeer.peerId),
-                                onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
-                                onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
-                                onToggleWireGuard = { vm.toggleWireGuardOptIn(currentPeer, it) },
-                                onBack = { selectedPeer = null }
-                            )
-                        } else {
+                    ) { padding ->
+                        Column(modifier = Modifier.padding(padding)) {
                             when (activeTab) {
-                                OnyraTab.DASHBOARD -> DashboardScreen(
+                                OnyraTab.CHATS -> ContactsScreen(
+                                    peers = peers,
+                                    connectedPeerIds = connectedIds,
+                                    torState = torState,
+                                    messagesByPeer = messagesByPeer,
+                                    onSelectPeer = { selectedPeer = it; showPeerDetails = false },
+                                    onOpenPairQr = { activeTab = OnyraTab.PAIR }
+                                )
+                                OnyraTab.MESH -> DashboardScreen(
                                     torState = torState,
                                     localIdentity = localIdentity,
                                     trustedPeerCount = peers.size,
@@ -136,11 +172,6 @@ class MainActivity : ComponentActivity() {
                                     onStartService = vm::startService,
                                     onStopService = vm::stopService,
                                     onOpenRotations = { activeTab = OnyraTab.ROTATIONS }
-                                )
-                                OnyraTab.CONTACTS -> ContactsScreen(
-                                    peers = peers,
-                                    connectedPeerIds = connectedIds,
-                                    onSelectPeer = { selectedPeer = it }
                                 )
                                 OnyraTab.PAIR -> QrPairingScreen(
                                     qrPayload = qrPayload,
