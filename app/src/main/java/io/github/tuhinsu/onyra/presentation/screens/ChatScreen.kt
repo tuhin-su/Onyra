@@ -1,6 +1,7 @@
 package io.github.tuhinsu.onyra.presentation.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -102,7 +103,13 @@ fun ChatScreen(
                     }
                 },
                 title = {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable(onClick = onOpenDetails)
+                            .padding(vertical = 4.dp, horizontal = 4.dp)
+                    ) {
                         PeerAvatar(name = peer.displayName, seed = peer.peerId, isOnline = isOnline, sizeDp = 40)
                         Spacer(modifier = Modifier.width(12.dp))
                         Column {
@@ -177,9 +184,11 @@ fun ChatScreen(
                             unfocusedIndicatorColor = Color.Transparent
                         )
                     )
+                    val canSend = draft.isNotBlank()
                     IconButton(
+                        enabled = canSend,
                         onClick = {
-                            if (draft.isNotBlank()) {
+                            if (canSend) {
                                 onSendMessage(draft)
                                 draft = ""
                             }
@@ -188,15 +197,24 @@ fun ChatScreen(
                             .size(48.dp)
                             .clip(CircleShape)
                             .background(
-                                Brush.linearGradient(
-                                    colors = listOf(OnyraGradientStart, OnyraGradientEnd)
-                                )
+                                if (canSend) {
+                                    Brush.linearGradient(
+                                        colors = listOf(OnyraGradientStart, OnyraGradientEnd)
+                                    )
+                                } else {
+                                    Brush.linearGradient(
+                                        colors = listOf(
+                                            MaterialTheme.colorScheme.surfaceVariant,
+                                            MaterialTheme.colorScheme.surfaceVariant
+                                        )
+                                    )
+                                }
                             )
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send",
-                            tint = Color.White
+                            tint = if (canSend) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }

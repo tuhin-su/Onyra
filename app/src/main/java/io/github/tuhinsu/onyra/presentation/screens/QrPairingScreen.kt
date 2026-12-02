@@ -84,6 +84,7 @@ import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
+import io.github.tuhinsu.corecommunication.domain.P2pScanCheckResult
 import io.github.tuhinsu.corecommunication.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.R
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
@@ -110,6 +111,8 @@ fun FlagSecureEffect() {
 fun QrPairingScreen(
     torState: TorBootstrapState,
     enabledModes: Set<TransportMode> = setOf(TransportMode.TOR),
+    p2pNodes: List<String> = emptyList(),
+    p2pScanCheck: P2pScanCheckResult? = null,
     descriptorStatus: String,
     qrPayload: String?,
     qrExpiresAt: Long,
@@ -121,6 +124,9 @@ fun QrPairingScreen(
     onStartMesh: () -> Unit,
     onGenerateQr: () -> Unit,
     onQrScanned: (String) -> Unit,
+    onApproveP2pNodes: (List<String>) -> Unit = {},
+    onSkipP2pPrompt: () -> Unit = {},
+    onOpenSettings: () -> Unit = {},
     onConfirmPairing: (String) -> Unit,
     onDismissCandidate: () -> Unit,
     onClearPairingError: () -> Unit
@@ -248,11 +254,42 @@ fun QrPairingScreen(
             }
             if (TransportMode.LAN in enabledModes || TransportMode.P2P in enabledModes) {
                 Text(
-                    "LAN/P2P mode reveals your local IP to this peer (faster local link).",
+                    buildString {
+                        if (TransportMode.LAN in enabledModes) append("LAN reveals your local IP. ")
+                        if (TransportMode.P2P in enabledModes) append("P2P shares your ${p2pNodes.size} configured P2P node(s).")
+                    }.trim(),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary,
                     textAlign = TextAlign.Center
                 )
+            }
+        }
+
+        if (TransportMode.P2P in enabledModes && p2pNodes.isEmpty()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "P2P Node Address Required",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    Text(
+                        "Add at least one P2P server / multiaddr in Settings → Communication Modes → Add Node to generate a P2P QR.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                    OutlinedButton(onClick = onOpenSettings, shape = RoundedCornerShape(12.dp)) {
+                        Text("Open Settings")
+                    }
+                }
             }
         }
 
@@ -267,7 +304,7 @@ fun QrPairingScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        "Pairing over Tor…",
+                        "Connecting to Peer…",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -325,7 +362,7 @@ fun QrPairingScreen(
                         fontWeight = FontWeight.SemiBold
                     )
                     Text(
-                        "By default Tor v3, LAN Wi-Fi, and P2P Direct are disabled. Tap a mode above or enable them in Settings to generate or scan a QR.",
+                        "By default Tor v3, LAN, and P2P Nodes are disabled. Tap a mode above or enable them in Settings to generate or scan a QR.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center
@@ -522,7 +559,59 @@ fun QrPairingScreen(
 
     }
 
-    if (scannedCandidate != null) {
+    if (scannedCandidate != null && p2pScanCheck?.requiresUserPrompt == true) {
+        AlertDialog(
+            onDismissRequest = onDismissCandidate,
+            title = { Text("Peer Uses P2P Nodes") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        buildString {
+                            append("This peer's QR includes ${p2pScanCheck.peerP2pNodes.size} P2P node address(es)")
+                            if (!p2pScanCheck.hasMatchingNode) {
+                                append(" that you don't have configured yet")
+                            }
+                            if (p2pScanCheck.needsP2pEnable) {
+                                append(" (and P2P mode is currently off on your device)")
+                            }
+                            append(".")
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    p2pScanCheck.peerP2pNodes.forEach { node ->
+                        Text(
+                            "• $node",
+                            style = MaterialTheme.typography.labelSmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        "Adding these nodes and enabling P2P lets your device connect via those P2P servers (note: external P2P nodes can see your IP unlike Tor).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            },
+            confirmButton = {
+                Button(onClick = { onApproveP2pNodes(p2pScanCheck.missingNodes) }) {
+                    Text("Add Nodes & Enable P2P")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (p2pScanCheck.hasFallbackTransport) {
+                        OutlinedButton(onClick = onSkipP2pPrompt) {
+                            Text("Use Tor/LAN Only")
+                        }
+                    }
+                    OutlinedButton(onClick = onDismissCandidate) {
+                        Text("Cancel")
+                    }
+                }
+            }
+        )
+    } else if (scannedCandidate != null) {
         var alias by remember { mutableStateOf("") }
         AlertDialog(
             onDismissRequest = onDismissCandidate,
@@ -534,7 +623,12 @@ fun QrPairingScreen(
                 ) {
                     Text("Device ID: ${scannedCandidate.invitation.deviceId}", maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("Fingerprint: ${scannedCandidate.fingerprint}", style = MaterialTheme.typography.bodySmall)
-                    Text("Onion: ${scannedCandidate.invitation.onionAddress}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (scannedCandidate.invitation.onionAddress.isNotBlank()) {
+                        Text("Onion: ${scannedCandidate.invitation.onionAddress}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    if (scannedCandidate.invitation.p2pNodes.isNotEmpty()) {
+                        Text("P2P Nodes: ${scannedCandidate.invitation.p2pNodes.size} included", style = MaterialTheme.typography.bodySmall)
+                    }
                     OutlinedTextField(
                         value = alias,
                         onValueChange = { alias = it },

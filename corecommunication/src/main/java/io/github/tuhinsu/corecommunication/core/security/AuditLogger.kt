@@ -63,17 +63,21 @@ object AuditLogger {
         isWarn: Boolean = false
     ) {
         val safe = redactSensitive(message)
-        if (isWarn) {
-            Log.w("$TAG/$component", safe, throwable)
-        } else {
-            Log.i("$TAG/$component", safe)
+        val safeErr = throwable?.message?.let { redactSensitive(it) }
+        val fullSafe = if (safeErr != null) "$safe ($safeErr)" else safe
+        if (BuildConfig.DEBUG) {
+            if (isWarn) {
+                Log.w("$TAG/$component", fullSafe, throwable)
+            } else {
+                Log.i("$TAG/$component", fullSafe)
+            }
         }
         val entry = LogEntry(
             id = seq.getAndIncrement(),
             timestamp = System.currentTimeMillis(),
             category = category,
             component = component,
-            message = if (throwable?.message != null) "$safe (${redactSensitive(throwable.message!!)})" else safe
+            message = fullSafe
         )
         synchronized(buffer) {
             if (buffer.size >= MAX_ENTRIES) buffer.removeFirst()
@@ -100,8 +104,11 @@ object AuditLogger {
     }
 
     private fun redactSensitive(input: String): String {
-        return input.replace(onionIdRegex) { m -> "${m.value.take(4)}...redacted" }
+        return input
+            .replace(onionIdRegex) { m -> "${m.value.take(4)}...redacted" }
+            .replace(hexKeyRegex) { m -> "${m.value.take(6)}...redacted" }
     }
 
     private val onionIdRegex = Regex("""[a-z2-7]{56}(?:\.onion)?""")
+    private val hexKeyRegex = Regex("""\b[0-9a-fA-F]{32,}\b""")
 }

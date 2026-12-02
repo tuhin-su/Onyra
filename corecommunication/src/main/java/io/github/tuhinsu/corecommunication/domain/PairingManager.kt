@@ -2,6 +2,7 @@ package io.github.tuhinsu.corecommunication.domain
 
 import io.github.tuhinsu.corecommunication.core.crypto.IdentityCrypto
 import io.github.tuhinsu.corecommunication.core.network.LocalNetworkResolver
+import io.github.tuhinsu.corecommunication.core.network.P2pNodeAddress
 import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.protocol.BinaryFrame
 import io.github.tuhinsu.corecommunication.core.protocol.BinaryFrameCodec
@@ -38,6 +39,17 @@ data class VerifiedPairingCandidate(
     val fingerprint: String
 )
 
+data class P2pScanCheckResult(
+    val peerP2pNodes: List<String>,
+    val missingNodes: List<String>,
+    val hasMatchingNode: Boolean,
+    val needsP2pEnable: Boolean,
+    val hasFallbackTransport: Boolean
+) {
+    val requiresUserPrompt: Boolean
+        get() = peerP2pNodes.isNotEmpty() && (!hasMatchingNode || needsP2pEnable)
+}
+
 data class GeneratedQrInvitation(
     val rawJson: String,
     val expiresAt: Long
@@ -72,6 +84,7 @@ class PairingManager @Inject constructor(
     suspend fun createPairingInvitation(
         enabledModes: Set<TransportMode> = setOf(TransportMode.TOR),
         directPort: Int? = null,
+        p2pNodes: List<String> = emptyList(),
         ttlMillis: Long = 15 * 60_000L
     ): GeneratedQrInvitation {
         require(enabledModes.isNotEmpty()) { "Select at least one mode (Tor, LAN, or P2P)" }
@@ -86,19 +99,24 @@ class PairingManager @Inject constructor(
         val lanEndpoint = if (TransportMode.LAN in enabledModes) {
             val port = directPort ?: throw IllegalStateException("Direct LAN listener is not active")
             val ip = LocalNetworkResolver.findIpv4ForMode(TransportMode.LAN)
-                ?: throw IllegalStateException("LAN mode failed: no Wi-Fi/Ethernet IPv4 address found")
+                ?: throw IllegalStateException("LAN mode failed: no local network IPv4 address found")
             "$ip:$port"
         } else {
             null
         }
 
-        val p2pEndpoint = if (TransportMode.P2P in enabledModes) {
-            val port = directPort ?: throw IllegalStateException("Direct P2P listener is not active")
-            val ip = LocalNetworkResolver.findIpv4ForMode(TransportMode.P2P)
-                ?: throw IllegalStateException("P2P mode failed: no Wi-Fi Direct / P2P IP address found")
-            "$ip:$port"
+        val normalizedP2pNodes = if (TransportMode.P2P in enabledModes) {
+            val clean = p2pNodes.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            require(clean.isNotEmpty()) {
+                "P2P mode requires at least one P2P node address configured in Settings"
+            }
+            clean
         } else {
-            null
+            emptyList()
+        }
+
+        val p2pEndpoint = normalizedP2pNodes.firstNotNullOfOrNull { node ->
+            runCatching { P2pNodeAddress.parse(node).tcpEndpoint }.getOrNull()
         }
 
         val expiresAt = System.currentTimeMillis() + ttlMillis
@@ -114,7 +132,8 @@ class PairingManager @Inject constructor(
             signature = "",
             modes = modeNames,
             lanEndpoint = lanEndpoint,
-            p2pEndpoint = p2pEndpoint
+            p2pEndpoint = p2pEndpoint,
+            p2pNodes = normalizedP2pNodes
         )
         val sig = identityManager.signWithDeviceIdentity(unsigned.canonicalSigningBytes())
         val signed = unsigned.copy(signature = IdentityCrypto.encodeBase64(sig))
@@ -141,7 +160,8 @@ class PairingManager @Inject constructor(
         require(
             invite.onionAddress.endsWith(".onion") ||
                 !invite.lanEndpoint.isNullOrBlank() ||
-                !invite.p2pEndpoint.isNullOrBlank()
+                !invite.p2pEndpoint.isNullOrBlank() ||
+                invite.p2pNodes.isNotEmpty()
         ) { "QR contains no valid Tor, LAN, or P2P endpoint" }
         if (!replayCache.acceptIfFresh(invite.nonce, invite.expiresAt)) {
             AuditLogger.security("PairingGuard", "Blocked expired or replayed QR invitation")
@@ -175,11 +195,35 @@ class PairingManager @Inject constructor(
      *    - If accepted (PAIRING_ACCEPT): saves peer with its dedicated .onion (both ways connected!).
      *    - If rejected / expired / unreachable: throws without saving.
      */
+    fun analyzeScannedP2pNodes(
+        invite: PairingInvitation,
+        localNodes: List<String>,
+        enabledModes: Set<TransportMode>
+    ): P2pScanCheckResult {
+        val peerNodes = (invite.p2pNodes + listOfNotNull(invite.p2pEndpoint))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val localSet = localNodes.map { it.trim() }.toSet()
+        val missing = peerNodes.filter { it !in localSet }
+        val hasMatch = peerNodes.any { it in localSet }
+        val hasFallback = (invite.onionAddress.endsWith(".onion") && TransportMode.TOR in enabledModes) ||
+            (!invite.lanEndpoint.isNullOrBlank() && TransportMode.LAN in enabledModes)
+        return P2pScanCheckResult(
+            peerP2pNodes = peerNodes,
+            missingNodes = missing,
+            hasMatchingNode = hasMatch,
+            needsP2pEnable = TransportMode.P2P !in enabledModes,
+            hasFallbackTransport = hasFallback
+        )
+    }
+
     suspend fun confirmAndTrustPeer(
         candidate: VerifiedPairingCandidate,
         displayName: String,
         enabledModes: Set<TransportMode> = setOf(TransportMode.TOR),
         localDirectPort: Int? = null,
+        localP2pNodes: List<String> = emptyList(),
         onProgress: (String) -> Unit = {}
     ): PeerEntity {
         val invite = candidate.invitation
@@ -190,7 +234,11 @@ class PairingManager @Inject constructor(
         }
         val canUseTor = invite.onionAddress.endsWith(".onion") && TransportMode.TOR in enabledModes
         val canUseLan = !invite.lanEndpoint.isNullOrBlank() && TransportMode.LAN in enabledModes
-        val canUseP2p = !invite.p2pEndpoint.isNullOrBlank() && TransportMode.P2P in enabledModes
+        val peerP2pTargets = (invite.p2pNodes + listOfNotNull(invite.p2pEndpoint))
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+            .distinct()
+        val canUseP2p = peerP2pTargets.isNotEmpty() && TransportMode.P2P in enabledModes
         if (!canUseTor && !canUseLan && !canUseP2p) {
             throw IllegalStateException(
                 "Mode mismatch: QR supports ${invite.modes.joinToString("/")}, but none of those modes are enabled."
@@ -206,9 +254,10 @@ class PairingManager @Inject constructor(
         val myLanEndpoint = if (canUseLan && localDirectPort != null) {
             LocalNetworkResolver.findIpv4ForMode(TransportMode.LAN)?.let { "$it:$localDirectPort" }
         } else null
-        val myP2pEndpoint = if (canUseP2p && localDirectPort != null) {
-            LocalNetworkResolver.findIpv4ForMode(TransportMode.P2P)?.let { "$it:$localDirectPort" }
-        } else null
+        val myP2pNodes = if (canUseP2p) localP2pNodes else emptyList()
+        val myP2pEndpoint = myP2pNodes.firstNotNullOfOrNull { node ->
+            runCatching { P2pNodeAddress.parse(node).tcpEndpoint }.getOrNull()
+        }
 
         val requestUnsigned = PairingInvitation(
             deviceId = localIdentity.deviceId,
@@ -220,7 +269,8 @@ class PairingManager @Inject constructor(
             signature = "",
             modes = enabledModes.map { it.name }.sorted(),
             lanEndpoint = myLanEndpoint,
-            p2pEndpoint = myP2pEndpoint
+            p2pEndpoint = myP2pEndpoint,
+            p2pNodes = myP2pNodes
         )
         val reqSig = identityManager.signWithDeviceIdentity(requestUnsigned.canonicalSigningBytes())
         val reqJson = json.encodeToString(
@@ -237,10 +287,21 @@ class PairingManager @Inject constructor(
                 .onFailure { modeErrors += "LAN: ${it.message}" }
         }
         if (streamTransport == null && canUseP2p) {
-            onProgress("Connecting over P2P (${invite.p2pEndpoint})…")
-            runCatching { LocalNetworkResolver.connectDirectTcp(invite.p2pEndpoint!!) }
-                .onSuccess { streamTransport = TcpSocketTransport(it) }
-                .onFailure { modeErrors += "P2P: ${it.message}" }
+            val tcpTargets = peerP2pTargets.mapNotNull { node ->
+                runCatching { P2pNodeAddress.parse(node).tcpEndpoint }.getOrNull()
+            }.distinct()
+            for (endpoint in tcpTargets) {
+                onProgress("Connecting over P2P ($endpoint)…")
+                runCatching { LocalNetworkResolver.connectDirectTcp(endpoint) }
+                    .onSuccess {
+                        streamTransport = TcpSocketTransport(it)
+                    }
+                    .onFailure { modeErrors += "P2P ($endpoint): ${it.message}" }
+                if (streamTransport != null) break
+            }
+            if (streamTransport == null && tcpTargets.isEmpty()) {
+                modeErrors += "P2P: No direct TCP host:port found in peer P2P multiaddrs"
+            }
         }
         if (streamTransport == null && canUseTor) {
             for (attempt in 1..2) {

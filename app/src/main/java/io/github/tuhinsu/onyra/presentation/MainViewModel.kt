@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import io.github.tuhinsu.corecommunication.core.network.P2pNodeAddress
 import io.github.tuhinsu.corecommunication.core.network.TransportMode
+import io.github.tuhinsu.corecommunication.domain.P2pScanCheckResult
 import io.github.tuhinsu.corecommunication.core.security.AuditLogger
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
 import io.github.tuhinsu.corecommunication.data.db.entity.KeyVersionEntity
@@ -32,14 +34,18 @@ import io.github.tuhinsu.onyra.presentation.theme.ThemeMode
 import io.github.tuhinsu.onyra.service.BootCompletedReceiver
 import io.github.tuhinsu.onyra.service.ConnectionForegroundService
 import io.github.tuhinsu.onyra.service.MessageNotificationService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
 import javax.inject.Inject
 
@@ -72,6 +78,9 @@ class MainViewModel @Inject constructor(
 
     val torState: StateFlow<TorBootstrapState> = connectionManager.torState
     val enabledModes: StateFlow<Set<TransportMode>> = connectionManager.enabledModes
+    val p2pNodes: StateFlow<List<String>> = connectionManager.p2pNodes
+    private val _p2pScanCheck = MutableStateFlow<P2pScanCheckResult?>(null)
+    val p2pScanCheck: StateFlow<P2pScanCheckResult?> = _p2pScanCheck.asStateFlow()
     val connectedPeerIds: StateFlow<Set<String>> = connectionManager.connectedPeerIds
     val communicationQueueItems: StateFlow<List<CommQueueItem>> = communicationQueue.items
     val queuedMessageCount: StateFlow<Int> = messagingManager.observeQueuedCount()
@@ -132,6 +141,7 @@ class MainViewModel @Inject constructor(
                 }
             }
         }
+        .flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val _backgroundMeshEnabled = MutableStateFlow(prefs.getBoolean(BootCompletedReceiver.KEY_BG_MESH, true))
@@ -150,6 +160,12 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             _localIdentity.value = identityManager.getOrCreateIdentity()
         }
+        val savedP2pNodes = runCatching {
+            val raw = prefs.getString("p2p_nodes", "[]") ?: "[]"
+            Json.decodeFromString<List<String>>(raw)
+        }.getOrDefault(emptyList())
+        connectionManager.setP2pNodes(savedP2pNodes)
+
         val savedModes = BootCompletedReceiver.loadSavedModes(
             prefs.getStringSet(BootCompletedReceiver.KEY_ENABLED_MODES, emptySet()).orEmpty()
         )
@@ -191,6 +207,51 @@ class MainViewModel @Inject constructor(
     fun setThemeMode(mode: ThemeMode) {
         prefs.edit().putString("theme_mode", mode.name).apply()
         _themeMode.value = mode
+    }
+
+    fun addP2pNode(rawAddress: String): Result<Unit> = runCatching {
+        val parsed = P2pNodeAddress.parse(rawAddress)
+        val updated = (p2pNodes.value + parsed.raw).distinct()
+        saveP2pNodes(updated)
+        _statusBanner.value = "Added P2P node"
+        if (TransportMode.P2P in enabledModes.value) {
+            generateQrInvitation()
+        }
+    }
+
+    fun removeP2pNode(address: String) {
+        val updated = p2pNodes.value.filterNot { it == address }
+        saveP2pNodes(updated)
+        if (TransportMode.P2P in enabledModes.value) {
+            generateQrInvitation()
+        }
+    }
+
+    fun importP2pNodesAndEnable(nodes: List<String>) {
+        val valid = nodes.mapNotNull { runCatching { P2pNodeAddress.parse(it).raw }.getOrNull() }
+        val updated = (p2pNodes.value + valid).distinct()
+        saveP2pNodes(updated)
+        if (TransportMode.P2P !in enabledModes.value) {
+            val next = enabledModes.value + TransportMode.P2P
+            prefs.edit()
+                .putStringSet(BootCompletedReceiver.KEY_ENABLED_MODES, next.map { it.name }.toSet())
+                .apply()
+            connectionManager.setTransportModes(next)
+            if (_backgroundMeshEnabled.value) {
+                ConnectionForegroundService.start(context)
+            }
+        }
+        _p2pScanCheck.value = null
+        _statusBanner.value = "Added ${valid.size} P2P node(s) & enabled P2P mode"
+    }
+
+    fun dismissP2pScanPrompt() {
+        _p2pScanCheck.value = null
+    }
+
+    private fun saveP2pNodes(nodes: List<String>) {
+        connectionManager.setP2pNodes(nodes)
+        prefs.edit().putString("p2p_nodes", Json.encodeToString(nodes)).apply()
     }
 
     fun toggleTransportMode(mode: TransportMode) {
@@ -245,7 +306,15 @@ class MainViewModel @Inject constructor(
     fun onQrScanned(rawJson: String) {
         if (_scannedCandidate.value != null) return
         runCatching { pairingManager.validateScannedInvitation(rawJson) }
-            .onSuccess { _scannedCandidate.value = it }
+            .onSuccess { candidate ->
+                val check = pairingManager.analyzeScannedP2pNodes(
+                    invite = candidate.invitation,
+                    localNodes = p2pNodes.value,
+                    enabledModes = enabledModes.value
+                )
+                _p2pScanCheck.value = if (check.requiresUserPrompt) check else null
+                _scannedCandidate.value = candidate
+            }
             .onFailure { _statusBanner.value = "Invalid QR: ${it.message}" }
     }
 
@@ -281,6 +350,7 @@ class MainViewModel @Inject constructor(
 
     fun clearScannedCandidate() {
         _scannedCandidate.value = null
+        _p2pScanCheck.value = null
     }
 
     fun respondToInboundPairing(accept: Boolean, displayName: String = "") {

@@ -19,37 +19,31 @@ import javax.inject.Singleton
 
 enum class TransportMode(val label: String) {
     TOR("Tor v3"),
-    LAN("LAN Wi-Fi"),
-    P2P("P2P Direct")
+    LAN("LAN"),
+    P2P("P2P Nodes")
 }
 
 object LocalNetworkResolver {
     /**
-     * Finds the best local IPv4 address for LAN (Wi-Fi/Ethernet) or P2P (p2p0 / Wi-Fi Direct / ap / usb).
+     * Finds the best local IPv4 address for LAN across all local interfaces
+     * (Wi-Fi, Ethernet, Hotspot/AP, USB tethering/RNDIS, and Wi-Fi Direct).
      * Returns null cleanly instead of throwing if interfaces cannot be enumerated.
      */
     fun findIpv4ForMode(mode: TransportMode): String? {
+        if (mode != TransportMode.LAN) return null
         return runCatching {
             val interfaces = NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
             val candidates = mutableListOf<Pair<Int, String>>()
             for (iface in interfaces) {
                 if (!iface.isUp || iface.isLoopback || iface.isVirtual) continue
                 val name = iface.name.lowercase()
-                val score = when (mode) {
-                    TransportMode.P2P -> when {
-                        name.startsWith("p2p") -> 100
-                        name.startsWith("ap") || name.startsWith("swlan") -> 80
-                        name.startsWith("rndis") || name.startsWith("usb") -> 70
-                        name.startsWith("wlan") -> 40
-                        else -> 10
-                    }
-                    TransportMode.LAN -> when {
-                        name.startsWith("wlan") -> 100
-                        name.startsWith("eth") -> 90
-                        name.startsWith("ap") || name.startsWith("swlan") -> 60
-                        else -> 20
-                    }
-                    TransportMode.TOR -> 0
+                val score = when {
+                    name.startsWith("wlan") -> 100
+                    name.startsWith("eth") -> 90
+                    name.startsWith("ap") || name.startsWith("swlan") -> 80
+                    name.startsWith("rndis") || name.startsWith("usb") -> 70
+                    name.startsWith("p2p") -> 60
+                    else -> 20
                 }
                 for (addr in iface.inetAddresses) {
                     if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {

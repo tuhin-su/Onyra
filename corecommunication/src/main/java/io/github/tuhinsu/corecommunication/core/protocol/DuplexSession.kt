@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.EOFException
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicLong
@@ -83,6 +85,10 @@ class DuplexSession(
         try {
             while (isOpen && scope.isActive) {
                 val frame = BinaryFrameCodec.readFrame(transport.inputStream, keys.rxKey)
+                if (!frame.sessionId.contentEquals(keys.sessionId)) {
+                    AuditLogger.security("SessionGuard", "Dropped frame with mismatched sessionId from ${peerId.take(8)}")
+                    continue
+                }
                 val prev = lastRxSeq.get()
                 if (frame.sequenceNumber <= prev) {
                     AuditLogger.security("ReplayGuard", "Dropped duplicate/replayed seq ${frame.sequenceNumber} from ${peerId.take(8)}")
@@ -135,23 +141,34 @@ class DuplexSession(
     fun close(sendDisconnect: Boolean = true) {
         if (!isOpen) return
         isOpen = false
-        if (sendDisconnect) {
-            runCatching {
-                val frame = BinaryFrame(
-                    type = FrameType.DISCONNECT,
-                    sessionId = keys.sessionId,
-                    sequenceNumber = txSeq.getAndIncrement(),
-                    payload = ByteArray(0)
-                )
-                BinaryFrameCodec.writeFrame(transport.outputStream, frame, keys.txKey)
-            }
-        }
         heartbeatJob?.cancel()
         writerJob?.cancel()
         readerJob?.cancel()
         outboundQueue.close()
-        runCatching { transport.close() }
-        KeystoreManager.zeroize(keys.txKey, keys.rxKey)
         onClosed(peerId)
+        if (sendDisconnect) {
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    withTimeoutOrNull(750L) {
+                        val frame = BinaryFrame(
+                            type = FrameType.DISCONNECT,
+                            sessionId = keys.sessionId,
+                            sequenceNumber = txSeq.getAndIncrement(),
+                            payload = ByteArray(0)
+                        )
+                        BinaryFrameCodec.writeFrame(transport.outputStream, frame, keys.txKey)
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    runCatching { transport.close() }
+                    KeystoreManager.zeroize(keys.txKey, keys.rxKey)
+                    scope.cancel()
+                }
+            }
+        } else {
+            runCatching { transport.close() }
+            KeystoreManager.zeroize(keys.txKey, keys.rxKey)
+            scope.cancel()
+        }
     }
 }

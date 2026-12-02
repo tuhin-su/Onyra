@@ -10,6 +10,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -103,6 +104,8 @@ class MainActivity : ComponentActivity() {
             QRMeshTheme(themeMode = themeMode) {
                 val torState by vm.torState.collectAsStateWithLifecycle()
                 val enabledModes by vm.enabledModes.collectAsStateWithLifecycle()
+                val p2pNodes by vm.p2pNodes.collectAsStateWithLifecycle()
+                val p2pScanCheck by vm.p2pScanCheck.collectAsStateWithLifecycle()
                 val backgroundMeshEnabled by vm.backgroundMeshEnabled.collectAsStateWithLifecycle()
                 val startOnBoot by vm.startOnBoot.collectAsStateWithLifecycle()
                 val localIdentity by vm.localIdentity.collectAsStateWithLifecycle()
@@ -220,13 +223,13 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = activeTab == OnyraTab.CHATS,
                                         onClick = { selectedPeer = null; activeTab = OnyraTab.CHATS },
-                                        icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null) },
+                                        icon = { Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = "Chats") },
                                         label = { Text("Chats") }
                                     )
                                     NavigationBarItem(
                                         selected = activeTab == OnyraTab.PAIR,
                                         onClick = { selectedPeer = null; activeTab = OnyraTab.PAIR },
-                                        icon = { Icon(Icons.Default.QrCodeScanner, contentDescription = null) },
+                                        icon = { Icon(Icons.Default.QrCodeScanner, contentDescription = "Pair") },
                                         label = { Text("Pair") }
                                     )
                                     NavigationBarItem(
@@ -240,7 +243,7 @@ class MainActivity : ComponentActivity() {
                                                     }
                                                 }
                                             ) {
-                                                Icon(Icons.Default.SyncLock, contentDescription = null)
+                                                Icon(Icons.Default.SyncLock, contentDescription = "Rotate")
                                             }
                                         },
                                         label = { Text("Rotate") }
@@ -248,7 +251,7 @@ class MainActivity : ComponentActivity() {
                                     NavigationBarItem(
                                         selected = activeTab == OnyraTab.SETTINGS,
                                         onClick = { selectedPeer = null; activeTab = OnyraTab.SETTINGS },
-                                        icon = { Icon(Icons.Default.Settings, contentDescription = null) },
+                                        icon = { Icon(Icons.Default.Settings, contentDescription = "Settings") },
                                         label = { Text("Settings") }
                                     )
                                 }
@@ -297,7 +300,8 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                when (activeTab) {
+                                Crossfade(targetState = activeTab, label = "tab_transition") { tab ->
+                                    when (tab) {
                                     OnyraTab.CHATS -> {
                                         if (isWide) {
                                             Row(modifier = Modifier.fillMaxSize()) {
@@ -377,6 +381,8 @@ class MainActivity : ComponentActivity() {
                                     OnyraTab.PAIR -> QrPairingScreen(
                                         torState = torState,
                                         enabledModes = enabledModes,
+                                        p2pNodes = p2pNodes,
+                                        p2pScanCheck = p2pScanCheck,
                                         descriptorStatus = descriptorStatus,
                                         qrPayload = qrPayload,
                                         qrExpiresAt = qrExpiresAt,
@@ -388,6 +394,9 @@ class MainActivity : ComponentActivity() {
                                         onStartMesh = vm::startService,
                                         onGenerateQr = vm::generateQrInvitation,
                                         onQrScanned = vm::onQrScanned,
+                                        onApproveP2pNodes = vm::importP2pNodesAndEnable,
+                                        onSkipP2pPrompt = vm::dismissP2pScanPrompt,
+                                        onOpenSettings = { activeTab = OnyraTab.SETTINGS },
                                         onConfirmPairing = { alias ->
                                             vm.confirmPairing(alias) { activeTab = OnyraTab.CHATS }
                                         },
@@ -406,6 +415,7 @@ class MainActivity : ComponentActivity() {
                                     OnyraTab.SETTINGS -> SecuritySettingsScreen(
                                         torState = torState,
                                         enabledModes = enabledModes,
+                                        p2pNodes = p2pNodes,
                                         backgroundMeshEnabled = backgroundMeshEnabled,
                                         startOnBoot = startOnBoot,
                                         themeMode = themeMode,
@@ -414,6 +424,8 @@ class MainActivity : ComponentActivity() {
                                         localIdentity = localIdentity,
                                         revokedKeys = revokedKeys,
                                         onToggleTransportMode = vm::toggleTransportMode,
+                                        onAddP2pNode = vm::addP2pNode,
+                                        onRemoveP2pNode = vm::removeP2pNode,
                                         onToggleBackgroundMesh = vm::setBackgroundMeshEnabled,
                                         onToggleStartOnBoot = vm::setStartOnBoot,
                                         onChangeThemeMode = vm::setThemeMode,
@@ -422,6 +434,7 @@ class MainActivity : ComponentActivity() {
                                         onExportBackup = vm::exportBackup,
                                         onRestoreBackup = vm::restoreBackup
                                     )
+                                    }
                                 }
                             }
                         }

@@ -49,6 +49,7 @@ class CommunicationQueue @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val entries = ConcurrentHashMap<String, CommQueueItem>()
+    private val activeDialPeers = ConcurrentHashMap.newKeySet<String>()
     private val dialPermits = Semaphore(permits = 2)
     private val kickChannel = Channel<Unit>(Channel.CONFLATED)
 
@@ -125,9 +126,12 @@ class CommunicationQueue @Inject constructor(
                 val nextWakeMs = entries.values
                     .filter { it.status == CommQueueStatus.RETRY_SCHEDULED && it.nextRetryAt > System.currentTimeMillis() }
                     .minOfOrNull { (it.nextRetryAt - System.currentTimeMillis()).coerceAtLeast(250L) }
-                    ?: 30_000L
 
-                withTimeoutOrNull(nextWakeMs) {
+                if (nextWakeMs != null) {
+                    withTimeoutOrNull(nextWakeMs) {
+                        kickChannel.receive()
+                    }
+                } else {
                     kickChannel.receive()
                 }
             }
@@ -137,49 +141,56 @@ class CommunicationQueue @Inject constructor(
     private fun launchDial(peerId: String) {
         val current = entries[peerId] ?: return
         if (current.status == CommQueueStatus.CONNECTING) return
+        if (!activeDialPeers.add(peerId)) return
         if (connectionManager.isPeerConnected(peerId)) {
+            activeDialPeers.remove(peerId)
             entries.remove(peerId)
             publish()
             return
         }
 
-        val attempt = current.attempts + 1
-        entries[peerId] = current.copy(
-            status = CommQueueStatus.CONNECTING,
-            attempts = attempt
-        )
-        publish()
-
         scope.launch {
-            dialPermits.withPermit {
-                if (connectionManager.isPeerConnected(peerId)) {
-                    entries.remove(peerId)
+            try {
+                dialPermits.withPermit {
+                    if (connectionManager.isPeerConnected(peerId)) {
+                        entries.remove(peerId)
+                        publish()
+                        return@withPermit
+                    }
+                    val latest = entries[peerId] ?: return@withPermit
+                    val attempt = latest.attempts + 1
+                    entries[peerId] = latest.copy(
+                        status = CommQueueStatus.CONNECTING,
+                        attempts = attempt
+                    )
                     publish()
-                    return@withPermit
+
+                    AuditLogger.tor("CommQueue", "Dialing ${peerId.take(8)}… (attempt #$attempt)")
+                    val result = runCatching { connectionManager.connectToPeer(peerId) }
+                    if (result.isSuccess) {
+                        entries.remove(peerId)
+                        AuditLogger.tor("CommQueue", "Connected ${peerId.take(8)}… on attempt #$attempt")
+                    } else {
+                        val delayMs = backoffDelayMs(attempt)
+                        val err = result.exceptionOrNull()?.message ?: "Tor connect failed"
+                        entries[peerId] = CommQueueItem(
+                            peerId = peerId,
+                            reason = latest.reason,
+                            status = CommQueueStatus.RETRY_SCHEDULED,
+                            attempts = attempt,
+                            nextRetryAt = System.currentTimeMillis() + delayMs,
+                            lastError = err
+                        )
+                        AuditLogger.w(
+                            "CommQueue",
+                            "Dial failed for ${peerId.take(8)}… (#$attempt), retry in ${delayMs / 1000}s: $err"
+                        )
+                    }
+                    publish()
+                    kickChannel.trySend(Unit)
                 }
-                AuditLogger.tor("CommQueue", "Dialing ${peerId.take(8)}… (attempt #$attempt)")
-                val result = runCatching { connectionManager.connectToPeer(peerId) }
-                if (result.isSuccess) {
-                    entries.remove(peerId)
-                    AuditLogger.tor("CommQueue", "Connected ${peerId.take(8)}… on attempt #$attempt")
-                } else {
-                    val delayMs = backoffDelayMs(attempt)
-                    val err = result.exceptionOrNull()?.message ?: "Tor connect failed"
-                    entries[peerId] = CommQueueItem(
-                        peerId = peerId,
-                        reason = current.reason,
-                        status = CommQueueStatus.RETRY_SCHEDULED,
-                        attempts = attempt,
-                        nextRetryAt = System.currentTimeMillis() + delayMs,
-                        lastError = err
-                    )
-                    AuditLogger.w(
-                        "CommQueue",
-                        "Dial failed for ${peerId.take(8)}… (#$attempt), retry in ${delayMs / 1000}s: $err"
-                    )
-                }
-                publish()
-                kickChannel.trySend(Unit)
+            } finally {
+                activeDialPeers.remove(peerId)
             }
         }
     }

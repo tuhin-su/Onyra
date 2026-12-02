@@ -91,4 +91,52 @@ class TransportModeTest {
             LocalNetworkResolver.connectDirectTcp("127.0.0.1:99999")
         }
     }
+
+    @Test
+    fun `P2P mode requires configured nodes and embeds them in signed QR`() = runTest {
+        val kp = IdentityCrypto.generateEd25519KeyPair()
+        val devId = IdentityCrypto.deriveDeviceId(kp.publicKey)
+        val identity = LocalDeviceIdentity(
+            deviceId = devId,
+            publicKeyBytes = kp.publicKey,
+            publicKeyBase64 = IdentityCrypto.encodeBase64(kp.publicKey),
+            fingerprint = IdentityCrypto.formatFingerprint(kp.publicKey)
+        )
+        val idMgr = mockk<IdentityManager>(relaxed = true)
+        coEvery { idMgr.getOrCreateIdentity() } returns identity
+        coEvery { idMgr.signWithDeviceIdentity(any()) } answers {
+            IdentityCrypto.sign(kp.privateKey, firstArg())
+        }
+        val manager = PairingManager(
+            identityManager = idMgr,
+            onionServiceManager = mockk(relaxed = true),
+            socksConnector = mockk(relaxed = true),
+            replayCache = ReplayCache(),
+            peerRepository = mockk(relaxed = true),
+            keyRepository = mockk(relaxed = true)
+        )
+
+        var emptyNodesError: Throwable? = null
+        try {
+            manager.createPairingInvitation(enabledModes = setOf(TransportMode.P2P), p2pNodes = emptyList())
+        } catch (t: Throwable) {
+            emptyNodesError = t
+        }
+        assertTrue(emptyNodesError is IllegalArgumentException)
+
+        val nodes = listOf("/ip4/203.0.113.10/tcp/4001/p2p/QmTestNode", "/dnsaddr/p2p.example.org/p2p/QmDns")
+        val qr = manager.createPairingInvitation(enabledModes = setOf(TransportMode.P2P), p2pNodes = nodes)
+        val verified = manager.validateScannedInvitation(qr.rawJson)
+        assertEquals(nodes, verified.invitation.p2pNodes)
+        assertEquals("203.0.113.10:4001", verified.invitation.p2pEndpoint)
+
+        val checkMissing = manager.analyzeScannedP2pNodes(
+            invite = verified.invitation,
+            localNodes = emptyList(),
+            enabledModes = setOf(TransportMode.TOR)
+        )
+        assertTrue(checkMissing.requiresUserPrompt)
+        assertEquals(nodes, checkMissing.missingNodes)
+        assertTrue(checkMissing.needsP2pEnable)
+    }
 }

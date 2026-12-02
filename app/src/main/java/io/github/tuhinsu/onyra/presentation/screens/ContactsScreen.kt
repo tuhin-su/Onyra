@@ -8,11 +8,13 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -22,6 +24,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
@@ -57,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.onyra.R
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
+import io.github.tuhinsu.corecommunication.core.util.TimeFormatter
 import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.presentation.ChatMessage
 import io.github.tuhinsu.onyra.presentation.components.StatusBadgeChip
@@ -166,6 +170,13 @@ fun ContactsScreen(
                 onValueChange = { query = it },
                 placeholder = { Text("Search encrypted chats…") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                trailingIcon = {
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+                        }
+                    }
+                },
                 singleLine = true,
                 shape = RoundedCornerShape(24.dp),
                 colors = TextFieldDefaults.colors(
@@ -180,6 +191,9 @@ fun ContactsScreen(
             )
 
             // Smart Quick Filter Chips
+            val onlineCount = remember(peers, connectedPeerIds) {
+                peers.count { connectedPeerIds.contains(it.peerId) }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -188,10 +202,11 @@ fun ContactsScreen(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 ChatFilter.entries.forEach { item ->
+                    val count = if (item == ChatFilter.ALL) peers.size else onlineCount
                     FilterChip(
                         selected = filter == item,
                         onClick = { filter = item },
-                        label = { Text(item.label) },
+                        label = { Text("${item.label} ($count)") },
                         colors = FilterChipDefaults.filterChipColors(
                             selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
                             selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
@@ -207,19 +222,39 @@ fun ContactsScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        if (peers.isEmpty()) "No encrypted chats yet" else "No matching contacts",
+                        text = when {
+                            peers.isEmpty() -> "No encrypted chats yet"
+                            query.isNotBlank() -> "No contacts match \"$query\""
+                            else -> "No contacts online right now"
+                        },
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        "Tap the QR button below to pair a trusted device over Tor v3.",
+                        text = when {
+                            peers.isEmpty() -> "Tap the QR button below to pair a trusted device."
+                            query.isNotBlank() -> "Try a different name or .onion prefix."
+                            else -> "Switch to All to message offline contacts (messages auto-queue)."
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (query.isNotBlank() || filter != ChatFilter.ALL) {
+                        Spacer(modifier = Modifier.height(12.dp))
+                        TextButton(onClick = {
+                            query = ""
+                            filter = ChatFilter.ALL
+                        }) {
+                            Text("Reset Filters")
+                        }
+                    }
                 }
             } else {
-                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(bottom = 88.dp)
+                ) {
                     items(filtered, key = { it.peerId }) { peer ->
                         val isOnline = connectedPeerIds.contains(peer.peerId)
                         val isSelected = selectedPeerId == peer.peerId
@@ -251,6 +286,13 @@ fun ContactsScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f)
                                     )
+                                    if (lastMsg != null) {
+                                        Text(
+                                            TimeFormatter.formatHourMinute(lastMsg.timestamp),
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
@@ -276,7 +318,10 @@ fun ContactsScreen(
                 onDismissRequest = { showAddDialog = false },
                 title = { Text("Add Trusted Contact") },
                 text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.imePadding(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         OutlinedTextField(
                             value = newName,
                             onValueChange = { newName = it },

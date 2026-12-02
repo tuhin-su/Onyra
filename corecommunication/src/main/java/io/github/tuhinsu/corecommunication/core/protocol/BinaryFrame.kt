@@ -71,9 +71,11 @@ object BinaryFrameCodec {
         txKey: ByteArray? = null
     ) {
         val wirePayload = if (txKey != null) {
+            require(frame.payload.size <= MAX_PACKET_SIZE - 28) { "Frame exceeds MAX_PACKET_SIZE" }
             val aad = encodeHeader(frame, frame.payload.size + 28) // 12B nonce + 16B tag
             SessionCrypto.encryptFramePayload(txKey, frame.payload, aad)
         } else {
+            require(frame.payload.size <= MAX_PACKET_SIZE) { "Frame exceeds MAX_PACKET_SIZE" }
             frame.payload
         }
         require(wirePayload.size <= MAX_PACKET_SIZE) { "Frame exceeds MAX_PACKET_SIZE" }

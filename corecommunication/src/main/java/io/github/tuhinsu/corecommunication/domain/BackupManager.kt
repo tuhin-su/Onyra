@@ -256,9 +256,11 @@ class BackupManager @Inject constructor(
     suspend fun restoreFromEncryptedBytes(rawBytes: ByteArray, password: String) {
         val envelope = json.decodeFromString<EncryptedBackupEnvelope>(String(rawBytes, Charsets.UTF_8))
         require(envelope.format == "ONYRA-BKP-V1") { "Unsupported backup format" }
+        require(envelope.iterations in 100_000..1_000_000) { "Invalid backup KDF iteration count" }
 
         val salt = IdentityCrypto.decodeBase64(envelope.saltBase64)
         val iv = IdentityCrypto.decodeBase64(envelope.ivBase64)
+        require(salt.size == 16 && iv.size == 12) { "Invalid backup salt or IV length" }
         val ciphertext = IdentityCrypto.decodeBase64(envelope.ciphertextBase64)
         val key = deriveAesKey(password, salt, envelope.iterations)
 

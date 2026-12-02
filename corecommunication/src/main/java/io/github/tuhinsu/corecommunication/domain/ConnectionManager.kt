@@ -24,6 +24,7 @@ import io.github.tuhinsu.corecommunication.data.repository.PeerRepository
 import io.github.tuhinsu.corecommunication.data.repository.SessionRepository
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -32,6 +33,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -55,12 +58,21 @@ class ConnectionManager @Inject constructor(
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val activeSessions = ConcurrentHashMap<String, DuplexSession>()
+    private val dialMutexes = ConcurrentHashMap<String, Mutex>()
+    private val sessionObserverJobs = ConcurrentHashMap<DuplexSession, Job>()
 
     val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
     val pairingDescriptorStatus: StateFlow<String> = onionServiceManager.pairingDescriptorStatus
 
     private val _enabledModes = MutableStateFlow<Set<TransportMode>>(emptySet())
     val enabledModes: StateFlow<Set<TransportMode>> = _enabledModes.asStateFlow()
+
+    private val _p2pNodes = MutableStateFlow<List<String>>(emptyList())
+    val p2pNodes: StateFlow<List<String>> = _p2pNodes.asStateFlow()
+
+    fun setP2pNodes(nodes: List<String>) {
+        _p2pNodes.value = nodes.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    }
 
     fun setTransportModes(modes: Set<TransportMode>) {
         _enabledModes.value = modes
@@ -69,7 +81,7 @@ class ConnectionManager @Inject constructor(
         } else {
             torManager.start()
         }
-        if (TransportMode.LAN in modes || TransportMode.P2P in modes) {
+        if (TransportMode.LAN in modes) {
             directInboundServer.ensureStarted { transport -> handleInboundTransport(transport) }
         } else {
             directInboundServer.stop()
@@ -78,10 +90,14 @@ class ConnectionManager @Inject constructor(
 
     suspend fun createModeBasedQrInvitation(): GeneratedQrInvitation {
         val modes = _enabledModes.value
-        val directPort = if (TransportMode.LAN in modes || TransportMode.P2P in modes) {
+        val directPort = if (TransportMode.LAN in modes) {
             directInboundServer.ensureStarted { transport -> handleInboundTransport(transport) }
         } else null
-        return pairingManager.createPairingInvitation(enabledModes = modes, directPort = directPort)
+        return pairingManager.createPairingInvitation(
+            enabledModes = modes,
+            directPort = directPort,
+            p2pNodes = _p2pNodes.value
+        )
     }
 
     suspend fun confirmAndTrustWithModes(
@@ -92,9 +108,10 @@ class ConnectionManager @Inject constructor(
         candidate = candidate,
         displayName = displayName,
         enabledModes = _enabledModes.value,
-        localDirectPort = if (TransportMode.LAN in _enabledModes.value || TransportMode.P2P in _enabledModes.value) {
+        localDirectPort = if (TransportMode.LAN in _enabledModes.value) {
             directInboundServer.ensureStarted { transport -> handleInboundTransport(transport) }
         } else null,
+        localP2pNodes = _p2pNodes.value,
         onProgress = onProgress
     )
 
@@ -144,22 +161,26 @@ class ConnectionManager @Inject constructor(
         targetOnion: String? = null,
         targetPublicKeyBase64: String? = null
     ): DuplexSession {
-        val peer = peerRepository.getPeer(peerId)
-            ?: error("Unknown peer: $peerId")
-        val onion = targetOnion ?: peer.currentOnionAddress
-        val socket = socksConnector.connectOnion(
-            onionAddress = onion,
-            port = OnionServiceManager.VIRTUAL_PORT,
-            isolationKey = peerId
-        )
-        val transport = LocalSocketTransport(socket)
-        return performMutualAuthAndOpenSession(
-            transport = transport,
-            expectedPeerId = peerId,
-            expectedPubKeyBase64 = targetPublicKeyBase64 ?: peer.identityPublicKey,
-            isInitiator = true,
-            replaceExisting = false
-        )
+        val mutex = dialMutexes.computeIfAbsent(peerId) { Mutex() }
+        return mutex.withLock {
+            activeSessions[peerId]?.takeIf { it.isOpen }?.let { return@withLock it }
+            val peer = peerRepository.getPeer(peerId)
+                ?: error("Unknown peer: $peerId")
+            val onion = targetOnion ?: peer.currentOnionAddress
+            val socket = socksConnector.connectOnion(
+                onionAddress = onion,
+                port = OnionServiceManager.VIRTUAL_PORT,
+                isolationKey = peerId
+            )
+            val transport = LocalSocketTransport(socket)
+            performMutualAuthAndOpenSession(
+                transport = transport,
+                expectedPeerId = peerId,
+                expectedPubKeyBase64 = targetPublicKeyBase64 ?: peer.identityPublicKey,
+                isInitiator = true,
+                replaceExisting = false
+            )
+        }
     }
 
     /**
@@ -294,8 +315,10 @@ class ConnectionManager @Inject constructor(
                 KeystoreManager.zeroize(localEph.privateKey)
             }
 
-            val session = DuplexSession(canonicalPeerId, transport, keys) { closedId ->
-                activeSessions.remove(closedId)
+            lateinit var session: DuplexSession
+            session = DuplexSession(canonicalPeerId, transport, keys) { closedId ->
+                activeSessions.remove(closedId, session)
+                sessionObserverJobs.remove(session)?.cancel()
                 _connectedPeerIds.value = activeSessions.keys.toSet()
             }
             session.start()
@@ -347,8 +370,10 @@ class ConnectionManager @Inject constructor(
                 isInitiator = isInitiator
             )
 
-            val session = DuplexSession(expectedPeerId, transport, keys) { closedId ->
-                activeSessions.remove(closedId)
+            lateinit var session: DuplexSession
+            session = DuplexSession(expectedPeerId, transport, keys) { closedId ->
+                activeSessions.remove(closedId, session)
+                sessionObserverJobs.remove(session)?.cancel()
                 _connectedPeerIds.value = activeSessions.keys.toSet()
             }
             session.start()
@@ -364,7 +389,8 @@ class ConnectionManager @Inject constructor(
     }
 
     private fun observeSessionFrames(session: DuplexSession) {
-        scope.launch {
+        sessionObserverJobs[session]?.cancel()
+        sessionObserverJobs[session] = scope.launch {
             session.inboundFrames.collect { frame ->
                 _incomingMessages.emit(IncomingPeerMessage(session.peerId, frame))
             }
