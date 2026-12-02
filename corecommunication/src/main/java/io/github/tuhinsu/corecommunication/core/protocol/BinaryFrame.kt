@@ -21,7 +21,9 @@ enum class FrameType(val code: Byte) {
     ERROR(0x0A),
     PAIRING_REQUEST(0x0B),
     PAIRING_ACCEPT(0x0C),
-    PAIRING_REJECT(0x0D);
+    PAIRING_REJECT(0x0D),
+    LAN_SHARE_CONTROL(0x0E),
+    LAN_SHARE_DATA(0x0F);
 
     companion object {
         fun fromCode(code: Byte): FrameType =

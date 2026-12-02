@@ -52,6 +52,8 @@ import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.tuhinsu.corecommunication.core.network.LanShareManager
+import io.github.tuhinsu.corecommunication.core.network.LanSharePeerConfig
 import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.presentation.MainViewModel
 import io.github.tuhinsu.onyra.presentation.components.rememberIsWideScreen
@@ -106,6 +108,8 @@ class MainActivity : ComponentActivity() {
                 val enabledModes by vm.enabledModes.collectAsStateWithLifecycle()
                 val p2pNodes by vm.p2pNodes.collectAsStateWithLifecycle()
                 val p2pScanCheck by vm.p2pScanCheck.collectAsStateWithLifecycle()
+                val lanShareConfigs by vm.lanShareConfigs.collectAsStateWithLifecycle()
+                val activeLanForwards by vm.activeLanForwards.collectAsStateWithLifecycle()
                 val backgroundMeshEnabled by vm.backgroundMeshEnabled.collectAsStateWithLifecycle()
                 val startOnBoot by vm.startOnBoot.collectAsStateWithLifecycle()
                 val localIdentity by vm.localIdentity.collectAsStateWithLifecycle()
@@ -185,6 +189,12 @@ class MainActivity : ComponentActivity() {
                             peer = currentPeer,
                             isOnline = connectedIds.contains(currentPeer.peerId),
                             pendingRotations = (pendingOutboundRotations + pendingApprovals).filter { it.peerId == currentPeer.peerId },
+                            lanShareConfig = lanShareConfigs[currentPeer.peerId] ?: LanSharePeerConfig(
+                                peerId = currentPeer.peerId,
+                                virtualIp = LanShareManager.assignVirtualIp(currentPeer.peerId)
+                            ),
+                            activeForwards = activeLanForwards.filter { it.peerId == currentPeer.peerId },
+                            onSaveLanShare = vm::saveLanShareConfig,
                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
                             onEditContact = { name, onion, pubKey ->
@@ -333,6 +343,12 @@ class MainActivity : ComponentActivity() {
                                                             peer = currentPeer,
                                                             isOnline = connectedIds.contains(currentPeer.peerId),
                                                             pendingRotations = (pendingOutboundRotations + pendingApprovals).filter { it.peerId == currentPeer.peerId },
+                                                            lanShareConfig = lanShareConfigs[currentPeer.peerId] ?: LanSharePeerConfig(
+                                                                peerId = currentPeer.peerId,
+                                                                virtualIp = LanShareManager.assignVirtualIp(currentPeer.peerId)
+                                                            ),
+                                                            activeForwards = activeLanForwards.filter { it.peerId == currentPeer.peerId },
+                                                            onSaveLanShare = vm::saveLanShareConfig,
                                                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                                                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
                                                             onEditContact = { name, onion, pubKey ->
@@ -390,7 +406,6 @@ class MainActivity : ComponentActivity() {
                                         pairingProgress = pairingProgress,
                                         pairingError = pairingError,
                                         scannedCandidate = scannedCandidate,
-                                        onToggleMode = vm::toggleTransportMode,
                                         onStartMesh = vm::startService,
                                         onGenerateQr = vm::generateQrInvitation,
                                         onQrScanned = vm::onQrScanned,
@@ -416,6 +431,9 @@ class MainActivity : ComponentActivity() {
                                         torState = torState,
                                         enabledModes = enabledModes,
                                         p2pNodes = p2pNodes,
+                                        peers = peers,
+                                        lanShareConfigs = lanShareConfigs,
+                                        activeLanForwards = activeLanForwards,
                                         backgroundMeshEnabled = backgroundMeshEnabled,
                                         startOnBoot = startOnBoot,
                                         themeMode = themeMode,
@@ -426,6 +444,7 @@ class MainActivity : ComponentActivity() {
                                         onToggleTransportMode = vm::toggleTransportMode,
                                         onAddP2pNode = vm::addP2pNode,
                                         onRemoveP2pNode = vm::removeP2pNode,
+                                        onApplyLanShareGroup = vm::applyLanShareGroup,
                                         onToggleBackgroundMesh = vm::setBackgroundMeshEnabled,
                                         onToggleStartOnBoot = vm::setStartOnBoot,
                                         onChangeThemeMode = vm::setThemeMode,

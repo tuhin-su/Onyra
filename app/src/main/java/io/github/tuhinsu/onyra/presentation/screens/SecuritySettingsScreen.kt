@@ -11,6 +11,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -36,6 +38,7 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CloudUpload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Dns
@@ -59,6 +62,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -82,8 +87,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -93,9 +100,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.tuhinsu.corecommunication.core.network.ActiveLanForward
+import io.github.tuhinsu.corecommunication.core.network.LanShareInterface
+import io.github.tuhinsu.corecommunication.core.network.LanShareManager
+import io.github.tuhinsu.corecommunication.core.network.LanSharePeerConfig
 import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
 import io.github.tuhinsu.corecommunication.data.db.entity.KeyVersionEntity
+import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
 import io.github.tuhinsu.corecommunication.domain.LocalDeviceIdentity
 import io.github.tuhinsu.onyra.R
 import io.github.tuhinsu.onyra.presentation.components.ColorfulIconBadge
@@ -116,6 +128,9 @@ fun SecuritySettingsScreen(
     torState: TorBootstrapState,
     enabledModes: Set<TransportMode> = emptySet(),
     p2pNodes: List<String> = emptyList(),
+    peers: List<PeerEntity> = emptyList(),
+    lanShareConfigs: Map<String, LanSharePeerConfig> = emptyMap(),
+    activeLanForwards: List<ActiveLanForward> = emptyList(),
     backgroundMeshEnabled: Boolean,
     startOnBoot: Boolean = true,
     themeMode: ThemeMode,
@@ -126,6 +141,7 @@ fun SecuritySettingsScreen(
     onToggleTransportMode: (TransportMode) -> Unit = {},
     onAddP2pNode: (String) -> Result<Unit> = { Result.success(Unit) },
     onRemoveP2pNode: (String) -> Unit = {},
+    onApplyLanShareGroup: (Set<String>, LanShareInterface, String, Boolean, Boolean) -> Unit = { _, _, _, _, _ -> },
     onToggleBackgroundMesh: (Boolean) -> Unit,
     onToggleStartOnBoot: (Boolean) -> Unit = {},
     onChangeThemeMode: (ThemeMode) -> Unit,
@@ -291,6 +307,19 @@ fun SecuritySettingsScreen(
                         p2pNodes = p2pNodes,
                         onAddClick = { showAddP2pNodeDialog = true },
                         onRemove = onRemoveP2pNode
+                    )
+                }
+            }
+
+            item { SectionHeader("LAN Share & Virtual IP Mesh") }
+
+            item {
+                SettingsGroupCard {
+                    LanShareSettingsBlock(
+                        peers = peers,
+                        lanShareConfigs = lanShareConfigs,
+                        activeForwards = activeLanForwards,
+                        onApplyGroup = onApplyLanShareGroup
                     )
                 }
             }
@@ -1059,6 +1088,189 @@ private fun BackupExportDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@Composable
+private fun LanShareSettingsBlock(
+    peers: List<PeerEntity>,
+    lanShareConfigs: Map<String, LanSharePeerConfig>,
+    activeForwards: List<ActiveLanForward>,
+    onApplyGroup: (Set<String>, LanShareInterface, String, Boolean, Boolean) -> Unit
+) {
+    val clipboard = LocalClipboardManager.current
+    val activePeerIds = remember(lanShareConfigs) {
+        lanShareConfigs.values.filter { it.enabled }.map { it.peerId }.toSet()
+    }
+    var selectedPeerIds by remember(activePeerIds) { mutableStateOf(activePeerIds) }
+    val firstActive = lanShareConfigs.values.firstOrNull { it.enabled } ?: lanShareConfigs.values.firstOrNull()
+    var ifaceType by remember(firstActive) { mutableStateOf(firstActive?.interfaceType ?: LanShareInterface.USB) }
+    var targetsRaw by remember(firstActive) { mutableStateOf(firstActive?.sharedTargetsRaw.orEmpty()) }
+    var useVirtualIp by remember(firstActive) { mutableStateOf(firstActive?.useVirtualIp ?: true) }
+    val isAnyActive = activePeerIds.isNotEmpty()
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                ColorfulIconBadge(Icons.Default.Usb, OnyraTeal)
+                Column {
+                    Text(
+                        "Tailscale-Style LAN Share",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "Select contact profiles to share USB/LAN IPs with virtual IP mapping",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            StatusBadgeChip(
+                label = if (isAnyActive) "${activePeerIds.size} Active" else "Off",
+                color = if (isAnyActive) OnyraOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            LanShareInterface.entries.forEach { entry ->
+                FilterChip(
+                    selected = ifaceType == entry,
+                    onClick = { ifaceType = entry },
+                    label = { Text(entry.label) }
+                )
+            }
+        }
+
+        OutlinedTextField(
+            value = targetsRaw,
+            onValueChange = { targetsRaw = it },
+            label = { Text("IPs / CIDR Ranges / Ports") },
+            placeholder = { Text("192.168.42.10:8080, 192.168.1.0/24") },
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("Assign Virtual IP (100.64.x.y)", style = MaterialTheme.typography.bodyMedium)
+            Switch(checked = useVirtualIp, onCheckedChange = { useVirtualIp = it })
+        }
+
+        Text("Select Target Profiles (${selectedPeerIds.size})", style = MaterialTheme.typography.labelLarge)
+        if (peers.isEmpty()) {
+            Text(
+                "No paired contacts yet. Pair a device first to share LAN services.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            peers.forEach { peer ->
+                val checked = peer.peerId in selectedPeerIds
+                val vip = lanShareConfigs[peer.peerId]?.virtualIp ?: LanShareManager.assignVirtualIp(peer.peerId)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable {
+                            selectedPeerIds = if (checked) selectedPeerIds - peer.peerId else selectedPeerIds + peer.peerId
+                        }
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                        Checkbox(
+                            checked = checked,
+                            onCheckedChange = { isChecked ->
+                                selectedPeerIds = if (isChecked) selectedPeerIds + peer.peerId else selectedPeerIds - peer.peerId
+                            }
+                        )
+                        Column {
+                            Text(peer.displayName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                            Text(vip, style = MaterialTheme.typography.labelSmall, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                enabled = selectedPeerIds.isNotEmpty() && targetsRaw.isNotBlank(),
+                onClick = { onApplyGroup(selectedPeerIds, ifaceType, targetsRaw, useVirtualIp, true) },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(if (isAnyActive) "Update Share" else "Start LAN Share")
+            }
+            if (isAnyActive) {
+                OutlinedButton(
+                    onClick = { onApplyGroup(emptySet(), ifaceType, targetsRaw, useVirtualIp, false) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Stop All")
+                }
+            }
+        }
+
+        if (activeForwards.isNotEmpty()) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Incoming Shared Services", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                    activeForwards.forEach { fwd ->
+                        val senderName = peers.firstOrNull { it.peerId == fwd.peerId }?.displayName ?: fwd.peerId.take(8)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "$senderName (${fwd.virtualIp}) • ${if (fwd.isSocksProxy) "SOCKS5 Proxy" else fwd.remoteTarget}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    fwd.localBindEndpoint,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            IconButton(onClick = { clipboard.setText(AnnotatedString(fwd.localBindEndpoint)) }) {
+                                Icon(Icons.Default.ContentCopy, contentDescription = "Copy endpoint")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
