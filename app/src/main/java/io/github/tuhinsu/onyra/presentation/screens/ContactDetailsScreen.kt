@@ -1,12 +1,20 @@
 package io.github.tuhinsu.onyra.presentation.screens
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -24,10 +32,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import io.github.tuhinsu.corecommunication.data.db.entity.ApprovalStatus
 import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
 import io.github.tuhinsu.corecommunication.data.db.entity.RotationEntity
+import io.github.tuhinsu.corecommunication.domain.VerifiedPairingCandidate
 
 @Composable
 fun ContactDetailsScreen(
@@ -36,15 +48,30 @@ fun ContactDetailsScreen(
     pendingRotations: List<RotationEntity> = emptyList(),
     onRotateOnion: () -> Unit,
     onSendMessage: (String) -> Unit,
-    onEditContact: (displayName: String, onionAddress: String) -> Unit = { _, _ -> },
+    onEditContact: (displayName: String, onionAddress: String, publicKeyBase64: String?) -> Unit = { _, _, _ -> },
+    onParseUpdateQr: (String) -> Result<VerifiedPairingCandidate> = { Result.failure(UnsupportedOperationException()) },
     onDeleteContact: () -> Unit = {},
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
     var msgText by remember { mutableStateOf("") }
     var showEditDialog by remember { mutableStateOf(false) }
+    var showQrUpdateScanner by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var editName by remember(peer.displayName) { mutableStateOf(peer.displayName) }
     var editOnion by remember(peer.currentOnionAddress) { mutableStateOf(peer.currentOnionAddress) }
+    var editPubKey by remember(peer.identityPublicKey) { mutableStateOf(peer.identityPublicKey) }
+    var qrScanError by remember { mutableStateOf<String?>(null) }
+
+    var hasCameraPerm by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        hasCameraPerm = granted
+        if (granted) showQrUpdateScanner = true
+    }
 
     Column(
         modifier = Modifier
@@ -95,6 +122,8 @@ fun ContactDetailsScreen(
                         onClick = {
                             editName = peer.displayName
                             editOnion = peer.currentOnionAddress
+                            editPubKey = peer.identityPublicKey
+                            qrScanError = null
                             showEditDialog = true
                         },
                         modifier = Modifier.weight(1f)
@@ -138,7 +167,7 @@ fun ContactDetailsScreen(
     if (showEditDialog) {
         AlertDialog(
             onDismissRequest = { showEditDialog = false },
-            title = { Text("Edit Contact") },
+            title = { Text("Edit Contact & Keys") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
@@ -155,19 +184,75 @@ fun ContactDetailsScreen(
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
+                    OutlinedTextField(
+                        value = editPubKey,
+                        onValueChange = { editPubKey = it },
+                        label = { Text("Ed25519 Public Key (Base64)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            qrScanError = null
+                            if (hasCameraPerm) {
+                                showQrUpdateScanner = true
+                            } else {
+                                permLauncher.launch(Manifest.permission.CAMERA)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Scan QR to Update Key & .onion")
+                    }
+                    qrScanError?.let { err ->
+                        Text(err, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        onEditContact(editName, editOnion)
+                        onEditContact(editName, editOnion, editPubKey)
                         showEditDialog = false
                     },
-                    enabled = editName.isNotBlank() && editOnion.isNotBlank()
+                    enabled = editName.isNotBlank() && editOnion.isNotBlank() && editPubKey.isNotBlank()
                 ) { Text("Save") }
             },
             dismissButton = {
                 TextButton(onClick = { showEditDialog = false }) { Text("Cancel") }
+            }
+        )
+    }
+
+    if (showQrUpdateScanner && hasCameraPerm) {
+        AlertDialog(
+            onDismissRequest = { showQrUpdateScanner = false },
+            title = { Text("Scan Contact QR") },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 280.dp)
+                        .aspectRatio(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                ) {
+                    QrCameraScanner(
+                        modifier = Modifier.fillMaxSize(),
+                        onBarcode = { raw ->
+                            showQrUpdateScanner = false
+                            onParseUpdateQr(raw)
+                                .onSuccess { candidate ->
+                                    val inv = candidate.invitation
+                                    if (inv.onionAddress.isNotBlank()) editOnion = inv.onionAddress
+                                    if (inv.identityPublicKey.isNotBlank()) editPubKey = inv.identityPublicKey
+                                }
+                                .onFailure { qrScanError = "Invalid QR: ${it.message}" }
+                        }
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showQrUpdateScanner = false }) { Text("Close") }
             }
         )
     }

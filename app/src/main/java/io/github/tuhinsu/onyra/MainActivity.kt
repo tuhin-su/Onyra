@@ -183,11 +183,12 @@ class MainActivity : ComponentActivity() {
                             pendingRotations = (pendingOutboundRotations + pendingApprovals).filter { it.peerId == currentPeer.peerId },
                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
-                            onEditContact = { name, onion ->
-                                vm.editContact(currentPeer.peerId, name, onion) { updated ->
+                            onEditContact = { name, onion, pubKey ->
+                                vm.editContact(currentPeer.peerId, name, onion, pubKey) { updated ->
                                     selectedPeer = updated
                                 }
                             },
+                            onParseUpdateQr = vm::parseContactUpdateQr,
                             onDeleteContact = {
                                 vm.deleteContact(currentPeer.peerId) {
                                     selectedPeer = null
@@ -329,11 +330,12 @@ class MainActivity : ComponentActivity() {
                                                             pendingRotations = (pendingOutboundRotations + pendingApprovals).filter { it.peerId == currentPeer.peerId },
                                                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                                                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
-                                                            onEditContact = { name, onion ->
-                                                                vm.editContact(currentPeer.peerId, name, onion) { updated ->
+                                                            onEditContact = { name, onion, pubKey ->
+                                                                vm.editContact(currentPeer.peerId, name, onion, pubKey) { updated ->
                                                                     selectedPeer = updated
                                                                 }
                                                             },
+                                                            onParseUpdateQr = vm::parseContactUpdateQr,
                                                             onDeleteContact = {
                                                                 vm.deleteContact(currentPeer.peerId) {
                                                                     selectedPeer = null

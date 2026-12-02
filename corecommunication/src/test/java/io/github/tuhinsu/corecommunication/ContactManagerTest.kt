@@ -59,10 +59,11 @@ class ContactManagerTest {
         val peerRepo = mockk<PeerRepository>(relaxed = true)
         val connMgr = mockk<ConnectionManager>(relaxed = true)
         val commQueue = mockk<CommunicationQueue>(relaxed = true)
+        val validPubB64 = IdentityCrypto.encodeBase64(IdentityCrypto.generateEd25519KeyPair().publicKey)
         val existing = PeerEntity(
             peerId = "peer-1",
             displayName = "Old",
-            identityPublicKey = "k",
+            identityPublicKey = validPubB64,
             identityFingerprint = "f",
             currentOnionAddress = validOnion,
             serviceKeyVersion = 1,
@@ -77,7 +78,7 @@ class ContactManagerTest {
 
         assertEquals("New Name", updated.displayName)
         assertEquals(newOnion, updated.currentOnionAddress)
-        coVerify { peerRepo.updateContactDetails("peer-1", "New Name", newOnion) }
+        coVerify { peerRepo.updateFullContact("peer-1", "New Name", newOnion, any(), any(), any(), any()) }
         verify { connMgr.disconnectPeer("peer-1") }
         verify { commQueue.remove("peer-1") }
     }

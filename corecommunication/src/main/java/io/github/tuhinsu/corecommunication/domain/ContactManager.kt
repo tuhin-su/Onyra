@@ -61,7 +61,8 @@ class ContactManager @Inject constructor(
     suspend fun editContact(
         peerId: String,
         displayName: String,
-        onionAddress: String
+        onionAddress: String,
+        newPublicKeyBase64: String? = null
     ): PeerEntity {
         val existing = peerRepository.getPeer(peerId)
             ?: throw IllegalArgumentException("Contact not found")
@@ -69,17 +70,42 @@ class ContactManager @Inject constructor(
         require(cleanName.isNotEmpty()) { "Display name cannot be empty" }
 
         val normalizedOnion = normalizeAndValidateOnion(onionAddress)
-        val onionChanged = !normalizedOnion.equals(existing.currentOnionAddress, ignoreCase = true)
+        val cleanNewKey = newPublicKeyBase64?.trim()?.takeIf { it.isNotEmpty() }
+        val resolvedPubKey = cleanNewKey ?: existing.identityPublicKey
+        val pubBytes = runCatching { IdentityCrypto.decodeBase64(resolvedPubKey) }
+            .getOrElse { throw IllegalArgumentException("Invalid Base64 Ed25519 public key") }
+        require(pubBytes.size == 32) { "Ed25519 public key must be 32 bytes" }
 
-        peerRepository.updateContactDetails(peerId, cleanName, normalizedOnion)
-        if (onionChanged) {
+        val fingerprint = IdentityCrypto.formatFingerprint(pubBytes)
+        val onionChanged = !normalizedOnion.equals(existing.currentOnionAddress, ignoreCase = true)
+        val keyChanged = resolvedPubKey != existing.identityPublicKey
+        val newVersion = if (onionChanged || keyChanged) existing.serviceKeyVersion + 1 else existing.serviceKeyVersion
+        val now = System.currentTimeMillis()
+
+        peerRepository.updateFullContact(
+            peerId = peerId,
+            displayName = cleanName,
+            onionAddress = normalizedOnion,
+            publicKey = resolvedPubKey,
+            fingerprint = fingerprint,
+            version = newVersion,
+            timestamp = now
+        )
+        if (onionChanged || keyChanged) {
             connectionManager.disconnectPeer(peerId)
             communicationQueue.remove(peerId)
         }
-        AuditLogger.security("ContactMgr", "Edited contact ${peerId.take(8)}… (onionChanged=$onionChanged)")
+        AuditLogger.security(
+            "ContactMgr",
+            "Edited contact ${peerId.take(8)}… (onionChanged=$onionChanged, keyChanged=$keyChanged)"
+        )
         return existing.copy(
             displayName = cleanName,
-            currentOnionAddress = normalizedOnion
+            currentOnionAddress = normalizedOnion,
+            identityPublicKey = resolvedPubKey,
+            identityFingerprint = fingerprint,
+            serviceKeyVersion = newVersion,
+            lastSeen = now
         )
     }
 

@@ -366,15 +366,19 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun parseContactUpdateQr(rawQr: String): Result<VerifiedPairingCandidate> =
+        runCatching { pairingManager.validateScannedInvitation(rawQr) }
+
     fun editContact(
         peerId: String,
         displayName: String,
         onionAddress: String,
+        newPublicKeyBase64: String? = null,
         onSuccess: (PeerEntity) -> Unit = {}
     ) {
         viewModelScope.launch {
             runCatching {
-                contactManager.editContact(peerId, displayName, onionAddress)
+                contactManager.editContact(peerId, displayName, onionAddress, newPublicKeyBase64)
             }.onSuccess { updated ->
                 _statusBanner.value = "Updated ${updated.displayName}"
                 onSuccess(updated)

@@ -530,7 +530,7 @@ fun QrPairingScreen(
 }
 
 @Composable
-private fun QrCameraScanner(modifier: Modifier, onBarcode: (String) -> Unit) {
+internal fun QrCameraScanner(modifier: Modifier, onBarcode: (String) -> Unit) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val executor = remember { Executors.newSingleThreadExecutor() }
