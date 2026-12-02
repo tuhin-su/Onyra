@@ -8,11 +8,11 @@ plugins {
 }
 
 android {
-    namespace = "com.qrmesh.app"
+    namespace = "io.github.tuhinsu.onyra"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.qrmesh.app"
+        applicationId = "io.github.tuhinsu.onyra"
         minSdk = 26
         targetSdk = 35
         versionCode = 1

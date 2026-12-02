@@ -27,12 +27,12 @@ Devices discover and pair in person (or out-of-band) via signed **QR codes**, is
 1. **Zero Central Infrastructure**: No central application server, relay, cloud database, analytics, crash reporting, FCM, STUN/TURN, or external DNS lookups.
 2. **Zero Exposed Ports**: Tor `SocksPort`, `ControlPort`, and app inbound listeners never bind to `0.0.0.0` or LAN interfaces. All local IPC runs over private **`FILESYSTEM` Unix Domain Sockets** inside `filesDir/tor/` (`0700` permissions) with `CookieAuthentication 1`.
 3. **Per-Contact Onion & Circuit Isolation**:
-   - Each trusted contact gets a **dedicated Tor v3 onion service** (`ADD_ONION`), and QR pairing uses a **dedicated/ephemeral pairing onion service** so contacts cannot correlate one another.
-   - Outgoing SOCKS5 connections pass per-peer credentials (`IsolateSOCKSAuth`) so Tor never shares circuits across contacts.
+    - Each trusted contact gets a **dedicated Tor v3 onion service** (`ADD_ONION`), and QR pairing uses a **dedicated/ephemeral pairing onion service** so contacts cannot correlate one another.
+    - Outgoing SOCKS5 connections pass per-peer credentials (`IsolateSOCKSAuth`) so Tor never shares circuits across contacts.
 4. **Separate Device & Onion Identities**:
-   - **Permanent Device Identity**: Ed25519 keypair (`device_id = SHA-256(publicKey)`), never derived from Android ID, IMEI, MAC, or hardware serials.
-   - **Rotating Onion Identity**: Per-contact Tor v3 service identity (`*.onion`) with versioned rotation history.
-   - **Ephemeral Session Keys**: X25519 key agreement + HKDF-SHA256 + ChaCha20-Poly1305 AEAD.
+    - **Permanent Device Identity**: Ed25519 keypair (`device_id = SHA-256(publicKey)`), never derived from Android ID, IMEI, MAC, or hardware serials.
+    - **Rotating Onion Identity**: Per-contact Tor v3 service identity (`*.onion`) with versioned rotation history.
+    - **Ephemeral Session Keys**: X25519 key agreement + HKDF-SHA256 + ChaCha20-Poly1305 AEAD.
 5. **Contact-Specific Manual Rotation Only**: Identity rotation is never triggered automatically by timers, startup, or session creation—only explicitly by the user for a single selected contact.
 6. **Mandatory Manual Approval**: Receiving devices never auto-trust a new `.onion` identity, even with a valid Ed25519 transition signature. Explicit user approval is required after inspecting old vs. new addresses and fingerprints.
 7. **Non-Destructive Connection Migration**: Existing connections remain open until the replacement connection to the new `.onion` address is established, mutually authenticated, and confirmed.
@@ -45,7 +45,7 @@ Devices discover and pair in person (or out-of-band) via signed **QR codes**, is
 ### 1. Clean Architecture + MVVM Layers
 
 ```text
-Onyra (com.qrmesh.app)
+Onyra (io.github.tuhinsu.onyra)
 ├── presentation/          # Jetpack Compose (Material 3) UI & StateFlow ViewModels
 │   ├── dashboard/         # Tor bootstrap status, active peers, service controls
 │   ├── contacts/          # Trusted peer list, online status, onion & fingerprint
@@ -63,7 +63,7 @@ Onyra (com.qrmesh.app)
 ### 2. Embedded Tor & Private Unix Domain Socket IPC
 
 ```text
-/data/user/0/com.qrmesh.app/files/tor/   (chmod 0700)
+/data/user/0/io.github.tuhinsu.onyra/files/tor/   (chmod 0700)
 ├── tor-data/
 ├── onion-services/
 ├── control/

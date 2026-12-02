@@ -8,7 +8,7 @@
 #   make logcat ADB=emulator-5554
 #   make check-ports ADB=emulator-5554
 
-APP_ID       := com.qrmesh.app
+APP_ID       := io.github.tuhinsu.onyra
 MAIN_ACT     := $(APP_ID)/.MainActivity
 APK_DEBUG    := app/build/outputs/apk/debug/app-debug.apk
 APK_RELEASE  := app/build/outputs/apk/release/app-release.apk

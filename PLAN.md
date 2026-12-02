@@ -1,7 +1,7 @@
 # Onyra — Project Plan
 
 ## 1. Objective
-**Onyra** is a serverless, Tor-based, QR-paired native Android communication application (`com.qrmesh.app`).
+**Onyra** is a serverless, Tor-based, QR-paired native Android communication application (`io.github.tuhinsu.onyra`).
 Devices operate embedded Tor clients, host independent Tor v3 onion services over private Unix domain sockets (UDS), pair via signed QR codes, communicate over an authenticated encrypted binary duplex protocol, and support **manual, contact-specific onion identity rotation** with **mandatory manual approval** and **non-destructive connection migration**.
 
 ## 2. Core Architecture & Technology Decisions
