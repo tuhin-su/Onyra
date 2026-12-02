@@ -123,7 +123,7 @@ class PairingManager @Inject constructor(
     ): PeerEntity {
         val invite = candidate.invitation
         val localIdentity = identityManager.getOrCreateIdentity()
-        val myPeerOnion = onionServiceManager.createPeerOnionService(invite.deviceId, 1)
+        val myPeerOnion = onionServiceManager.provisionRawPeerOnion(invite.deviceId, 1)
 
         val requestUnsigned = PairingInvitation(
             deviceId = localIdentity.deviceId,
@@ -139,37 +139,41 @@ class PairingManager @Inject constructor(
             requestUnsigned.copy(signature = IdentityCrypto.encodeBase64(reqSig))
         ).toByteArray(Charsets.UTF_8)
 
-        val socket = socksConnector.connectOnion(
-            onionAddress = invite.onionAddress,
-            port = OnionServiceManager.VIRTUAL_PORT,
-            isolationKey = invite.deviceId
-        )
-
-        val acceptedPeerOnion = LocalSocketTransport(socket).use { transport ->
-            val reqFrame = BinaryFrame(
-                type = FrameType.PAIRING_REQUEST,
-                sessionId = ByteArray(16),
-                sequenceNumber = 1L,
-                payload = reqJson
+        val acceptedPeerOnion = try {
+            val socket = socksConnector.connectOnion(
+                onionAddress = invite.onionAddress,
+                port = OnionServiceManager.VIRTUAL_PORT,
+                isolationKey = invite.deviceId
             )
-            BinaryFrameCodec.writeFrame(transport.outputStream, reqFrame)
+            LocalSocketTransport(socket).use { transport ->
+                val reqFrame = BinaryFrame(
+                    type = FrameType.PAIRING_REQUEST,
+                    sessionId = ByteArray(16),
+                    sequenceNumber = 1L,
+                    payload = reqJson
+                )
+                BinaryFrameCodec.writeFrame(transport.outputStream, reqFrame)
 
-            val reply = BinaryFrameCodec.readFrame(transport.inputStream)
-            when (reply.type) {
-                FrameType.PAIRING_ACCEPT -> {
-                    val accepted = validateScannedInvitation(String(reply.payload, Charsets.UTF_8))
-                    require(accepted.invitation.deviceId == invite.deviceId) { "Peer identity mismatch" }
-                    accepted.invitation.onionAddress
+                val reply = BinaryFrameCodec.readFrame(transport.inputStream)
+                when (reply.type) {
+                    FrameType.PAIRING_ACCEPT -> {
+                        val accepted = validateScannedInvitation(String(reply.payload, Charsets.UTF_8))
+                        require(accepted.invitation.deviceId == invite.deviceId) { "Peer identity mismatch" }
+                        accepted.invitation.onionAddress
+                    }
+                    FrameType.PAIRING_REJECT -> {
+                        AuditLogger.security("PairingGuard", "Peer rejected pairing or QR code expired")
+                        throw IllegalStateException("Pairing rejected or code expired")
+                    }
+                    else -> throw IllegalStateException("Invalid pairing response")
                 }
-                FrameType.PAIRING_REJECT -> {
-                    AuditLogger.security("PairingGuard", "Peer rejected pairing or QR code expired")
-                    throw IllegalStateException("Pairing rejected or code expired")
-                }
-                else -> throw IllegalStateException("Invalid pairing response")
             }
+        } catch (t: Throwable) {
+            onionServiceManager.retireOnionService(myPeerOnion.serviceId, invite.deviceId, 1)
+            throw t
         }
 
-        return persistTrustedPeer(
+        val peer = persistTrustedPeer(
             deviceId = invite.deviceId,
             displayName = displayName,
             identityPublicKey = invite.identityPublicKey,
@@ -177,6 +181,9 @@ class PairingManager @Inject constructor(
             onionAddress = acceptedPeerOnion,
             serviceKeyVersion = 1
         )
+        // Persist OnionServiceEntity AFTER PeerEntity exists to satisfy foreign key
+        peerRepository.upsertOnionService(myPeerOnion)
+        return peer
     }
 
     /**
@@ -208,7 +215,6 @@ class PairingManager @Inject constructor(
         }
 
         val remote = candidate.invitation
-        val myPeerOnion = onionServiceManager.createPeerOnionService(remote.deviceId, 1)
         persistTrustedPeer(
             deviceId = remote.deviceId,
             displayName = decision.second,
@@ -217,6 +223,7 @@ class PairingManager @Inject constructor(
             onionAddress = remote.onionAddress,
             serviceKeyVersion = remote.serviceKeyVersion
         )
+        val myPeerOnion = onionServiceManager.createPeerOnionService(remote.deviceId, 1)
 
         val localIdentity = identityManager.getOrCreateIdentity()
         val acceptUnsigned = PairingInvitation(

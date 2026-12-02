@@ -34,10 +34,10 @@ class OnionServiceManager @Inject constructor(
     }
 
     /**
-     * Creates a dedicated, persisted v3 onion service for a specific peerId.
-     * The ED25519-V3 private key blob is wrapped with Android Keystore before saving.
+     * Provisions a Tor v3 onion service and wraps its private key in Keystore
+     * WITHOUT touching the Room database yet (useful before PeerEntity is persisted).
      */
-    suspend fun createPeerOnionService(peerId: String, version: Int): OnionServiceEntity {
+    suspend fun provisionRawPeerOnion(peerId: String, version: Int): OnionServiceEntity {
         val result = controlClient.addOnion(
             privateKeySpec = "NEW:ED25519-V3",
             virtualPort = VIRTUAL_PORT,
@@ -52,7 +52,7 @@ class OnionServiceManager @Inject constructor(
                 KeystoreManager.zeroize(bytes)
             }
         }
-        val entity = OnionServiceEntity(
+        return OnionServiceEntity(
             serviceId = result.serviceId,
             peerId = peerId,
             onionAddress = result.onionAddress,
@@ -60,6 +60,14 @@ class OnionServiceManager @Inject constructor(
             status = OnionServiceStatus.ACTIVE,
             createdAt = System.currentTimeMillis()
         )
+    }
+
+    /**
+     * Creates a dedicated, persisted v3 onion service for an EXISTING peerId.
+     * Requires PeerEntity(peerId) to already exist in Room (foreign key).
+     */
+    suspend fun createPeerOnionService(peerId: String, version: Int): OnionServiceEntity {
+        val entity = provisionRawPeerOnion(peerId, version)
         peerRepository.upsertOnionService(entity)
         return entity
     }
