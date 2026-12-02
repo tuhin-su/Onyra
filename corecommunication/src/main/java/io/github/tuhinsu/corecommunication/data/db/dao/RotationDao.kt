@@ -28,6 +28,9 @@ interface RotationDao {
     @Query("SELECT * FROM rotations WHERE peerId = :peerId AND newServiceVersion = :newVersion LIMIT 1")
     suspend fun getByPeerAndVersion(peerId: String, newVersion: Int): RotationEntity?
 
+    @Query("SELECT MAX(newServiceVersion) FROM rotations WHERE peerId = :peerId")
+    suspend fun getMaxVersionForPeer(peerId: String): Int?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(rotation: RotationEntity)
 

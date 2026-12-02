@@ -288,8 +288,17 @@ class MainViewModel @Inject constructor(
 
     fun retryPendingRotation(peerId: String) {
         viewModelScope.launch {
-            connectionManager.connectToPeer(peerId)
-            rotationManager.flushPendingOutboundForPeer(peerId)
+            runCatching {
+                rotationManager.flushPendingOutboundForPeer(peerId)
+            }.onSuccess { delivered ->
+                _statusBanner.value = if (delivered) {
+                    "Queued key rotation delivered!"
+                } else {
+                    "Peer still offline — will retry automatically"
+                }
+            }.onFailure {
+                _statusBanner.value = "Retry failed: ${it.message}"
+            }
         }
     }
 

@@ -84,7 +84,10 @@ class RotationManager @Inject constructor(
         // Sign each transition proof while the OLD key is still active in Keystore
         val prepared = targets.map { peer ->
             val currentLocalSvc = peerRepository.getActiveLocalOnionService(peer.peerId)
-            val oldVersion = currentLocalSvc?.serviceKeyVersion ?: 1
+            val oldVersion = maxOf(
+                currentLocalSvc?.serviceKeyVersion ?: 1,
+                rotationRepository.getMaxVersionForPeer(peer.peerId) ?: 1
+            )
             val newVersion = oldVersion + 1
             val oldOnion = currentLocalSvc?.onionAddress ?: peer.currentOnionAddress
 
@@ -118,10 +121,9 @@ class RotationManager @Inject constructor(
         }
 
         for ((peer, signed, payloadStr) in prepared) {
-            val sent = connectionManager.sendData(
+            val sent = connectionManager.sendSignedIdentityUpdate(
                 peer.peerId,
-                payloadStr.toByteArray(Charsets.UTF_8),
-                FrameType.IDENTITY_UPDATE
+                payloadStr.toByteArray(Charsets.UTF_8)
             )
             val status = if (sent) ApprovalStatus.APPROVED else ApprovalStatus.PENDING_OUTBOUND
             val rotation = RotationEntity(
@@ -148,15 +150,15 @@ class RotationManager @Inject constructor(
         return createdRotations
     }
 
-    suspend fun flushPendingOutboundForPeer(peerId: String) {
+    suspend fun flushPendingOutboundForPeer(peerId: String): Boolean {
         val pending = rotationRepository.getPendingOutboundForPeer(peerId)
-        if (pending.isEmpty()) return
+        if (pending.isEmpty()) return true
+        var allDelivered = true
         for (rotation in pending) {
             val payload = rotation.serializedPayload ?: continue
-            val sent = connectionManager.sendData(
+            val sent = connectionManager.sendSignedIdentityUpdate(
                 peerId,
-                payload.toByteArray(Charsets.UTF_8),
-                FrameType.IDENTITY_UPDATE
+                payload.toByteArray(Charsets.UTF_8)
             )
             if (sent) {
                 rotationRepository.upsert(
@@ -167,8 +169,11 @@ class RotationManager @Inject constructor(
                     )
                 )
                 AuditLogger.i("RotationMgr", "Delivered queued key rotation v${rotation.newServiceVersion} to ${peerId.take(8)}…")
+            } else {
+                allDelivered = false
             }
         }
+        return allDelivered
     }
 
     private fun observePeerConnections() {

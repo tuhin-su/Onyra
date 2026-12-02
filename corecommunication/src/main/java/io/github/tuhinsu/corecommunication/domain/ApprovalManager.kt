@@ -35,6 +35,12 @@ class ApprovalManager @Inject constructor(
 ) {
     private val json = Json { ignoreUnknownKeys = true }
 
+    init {
+        connectionManager.setInboundIdentityUpdateHandler { payload ->
+            handleIncomingIdentityUpdate(payload)
+        }
+    }
+
     /**
      * Validates an incoming IDENTITY_UPDATE payload and queues it for manual user approval.
      * NEVER auto-trusts the new onion identity.
@@ -154,13 +160,6 @@ class ApprovalManager @Inject constructor(
 
         // Step 5: Promote replacement session (closes old connection only now)
         connectionManager.promoteReplacementSession(rotation.peerId, replacementSession)
-
-        // Retire any old local service if applicable
-        peerRepository.getActiveLocalOnionService(rotation.peerId)?.let { localSvc ->
-            if (localSvc.serviceKeyVersion < rotation.newServiceVersion) {
-                onionServiceManager.retireOnionService(localSvc.serviceId, rotation.peerId, localSvc.serviceKeyVersion)
-            }
-        }
     }
 
     /**

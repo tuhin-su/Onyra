@@ -172,6 +172,45 @@ class ConnectionManager @Inject constructor(
         return session.send(type, payload)
     }
 
+    @Volatile
+    private var inboundIdentityUpdateHandler: (suspend (ByteArray) -> Unit)? = null
+
+    fun setInboundIdentityUpdateHandler(handler: suspend (ByteArray) -> Unit) {
+        inboundIdentityUpdateHandler = handler
+    }
+
+    /**
+     * Delivers a signed IDENTITY_UPDATE even when no encrypted session exists yet (e.g. after rotating
+     * the local Ed25519 key while the peer was offline). The update itself is signed with the old key.
+     */
+    suspend fun sendSignedIdentityUpdate(peerId: String, payload: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        if (sendData(peerId, payload, FrameType.IDENTITY_UPDATE)) {
+            return@withContext true
+        }
+        val peer = peerRepository.getPeer(peerId) ?: return@withContext false
+        if (!peer.currentOnionAddress.endsWith(".onion")) return@withContext false
+        runCatching {
+            val socket = socksConnector.connectOnion(
+                onionAddress = peer.currentOnionAddress,
+                port = OnionServiceManager.VIRTUAL_PORT,
+                isolationKey = peerId,
+                connectTimeoutMs = 30_000,
+                readTimeoutAfterConnectMs = 15_000
+            )
+            LocalSocketTransport(socket).use { transport ->
+                val frame = BinaryFrame(
+                    type = FrameType.IDENTITY_UPDATE,
+                    sessionId = ByteArray(16),
+                    sequenceNumber = 1L,
+                    payload = payload
+                )
+                BinaryFrameCodec.writeFrame(transport.outputStream, frame)
+                val ack = BinaryFrameCodec.readFrame(transport.inputStream)
+                ack.type == FrameType.ACK
+            }
+        }.getOrDefault(false)
+    }
+
     fun hasActiveSession(peerId: String): Boolean = activeSessions[peerId]?.isOpen == true
 
     private suspend fun handleInboundTransport(transport: StreamTransport) {
@@ -194,6 +233,24 @@ class ConnectionManager @Inject constructor(
                     sessionId = ByteArray(16),
                     sequenceNumber = 1L,
                     payload = respPayload
+                )
+                BinaryFrameCodec.writeFrame(transport.outputStream, respFrame)
+                runCatching { transport.close() }
+                return
+            }
+
+            if (first.type == FrameType.IDENTITY_UPDATE) {
+                val handler = inboundIdentityUpdateHandler
+                val ackType = if (handler != null && runCatching { handler(first.payload) }.isSuccess) {
+                    FrameType.ACK
+                } else {
+                    FrameType.ERROR
+                }
+                val respFrame = BinaryFrame(
+                    type = ackType,
+                    sessionId = ByteArray(16),
+                    sequenceNumber = 1L,
+                    payload = ByteArray(0)
                 )
                 BinaryFrameCodec.writeFrame(transport.outputStream, respFrame)
                 runCatching { transport.close() }

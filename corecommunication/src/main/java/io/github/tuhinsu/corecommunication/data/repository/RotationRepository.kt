@@ -19,6 +19,8 @@ class RotationRepository @Inject constructor(
     suspend fun getById(rotationId: String): RotationEntity? = rotationDao.getById(rotationId)
     suspend fun getByPeerAndVersion(peerId: String, newVersion: Int): RotationEntity? =
         rotationDao.getByPeerAndVersion(peerId, newVersion)
+    suspend fun getMaxVersionForPeer(peerId: String): Int? =
+        rotationDao.getMaxVersionForPeer(peerId)
     suspend fun upsert(rotation: RotationEntity) = rotationDao.upsert(rotation)
     suspend fun updateApproval(rotationId: String, status: ApprovalStatus, approvedAt: Long?) =
         rotationDao.updateApproval(rotationId, status, approvedAt)
