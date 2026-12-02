@@ -80,14 +80,24 @@ class PairingManager @Inject constructor(
         )
         val sig = identityManager.signWithDeviceIdentity(unsigned.canonicalSigningBytes())
         val signed = unsigned.copy(signature = IdentityCrypto.encodeBase64(sig))
-        return GeneratedQrInvitation(json.encodeToString(signed), expiresAt)
+        val jsonBytes = json.encodeToString(signed).toByteArray(Charsets.UTF_8)
+        val b64Payload = "onyra1:" + IdentityCrypto.encodeBase64(jsonBytes)
+        return GeneratedQrInvitation(b64Payload, expiresAt)
     }
 
     /**
-     * Validates invitation format, expiry, replay nonce, and Ed25519 signature.
+     * Validates invitation format (Base64-encoded "onyra1:..." or raw JSON), expiry, replay nonce, and Ed25519 signature.
      * Never auto-trusts: returns candidate for explicit user confirmation.
      */
-    fun validateScannedInvitation(rawJson: String): VerifiedPairingCandidate {
+    fun validateScannedInvitation(rawPayload: String): VerifiedPairingCandidate {
+        val trimmed = rawPayload.trim()
+        val rawJson = when {
+            trimmed.startsWith("onyra1:") ->
+                String(IdentityCrypto.decodeBase64(trimmed.removePrefix("onyra1:")), Charsets.UTF_8)
+            !trimmed.startsWith("{") ->
+                String(IdentityCrypto.decodeBase64(trimmed), Charsets.UTF_8)
+            else -> trimmed
+        }
         val invite = json.decodeFromString<PairingInvitation>(rawJson)
         require(invite.protocol == "qrmesh" && invite.version == 1) { "Unsupported pairing protocol" }
         require(invite.onionAddress.endsWith(".onion")) { "Invalid onion address" }

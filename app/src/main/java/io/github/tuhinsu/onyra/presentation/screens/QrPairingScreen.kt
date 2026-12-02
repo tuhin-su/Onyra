@@ -358,7 +358,7 @@ fun QrPairingScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .sizeIn(maxWidth = 240.dp, maxHeight = 240.dp)
+                                    .sizeIn(maxWidth = 260.dp, maxHeight = 260.dp)
                                     .aspectRatio(1f),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -372,22 +372,18 @@ fun QrPairingScreen(
                                     )
                                     Box(
                                         modifier = Modifier
-                                            .size(48.dp)
+                                            .size(36.dp)
                                             .clip(CircleShape)
                                             .background(Color.White)
-                                            .padding(4.dp)
+                                            .padding(3.dp)
                                             .clip(CircleShape)
-                                            .background(
-                                                Brush.linearGradient(
-                                                    listOf(OnyraGradientStart, OnyraGradientEnd)
-                                                )
-                                            ),
+                                            .background(Color(0xFF0F172A)),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Image(
                                             painter = painterResource(id = R.drawable.onyra_logo_full),
                                             contentDescription = "Onyra",
-                                            modifier = Modifier.size(30.dp).clip(CircleShape)
+                                            modifier = Modifier.size(24.dp).clip(CircleShape)
                                         )
                                     }
                                 }
@@ -538,7 +534,7 @@ private fun QrCameraScanner(modifier: Modifier, onBarcode: (String) -> Unit) {
 private fun encodeTelegramQrMatrix(content: String): BitMatrix {
     val hints = mapOf(
         EncodeHintType.ERROR_CORRECTION to ErrorCorrectionLevel.H,
-        EncodeHintType.MARGIN to 1
+        EncodeHintType.MARGIN to 3
     )
     return QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, 0, 0, hints)
 }
@@ -548,48 +544,60 @@ private fun TelegramStyledQrCanvas(
     matrix: BitMatrix,
     modifier: Modifier = Modifier
 ) {
+    // High-contrast deep navy/slate gradient on white ensures reliable camera & ML Kit scanning
     val brush = remember {
-        Brush.linearGradient(colors = listOf(OnyraGradientStart, OnyraGradientEnd))
+        Brush.linearGradient(colors = listOf(Color(0xFF0B132B), Color(0xFF1D3557)))
     }
     Canvas(modifier = modifier) {
         val count = matrix.width
         if (count <= 0) return@Canvas
         val cell = size.width / count
-        val centerMargin = count * 0.12f
+        val centerMargin = count * 0.085f
         val mid = count / 2f
 
-        // Detect which 7x7 finder corners we draw as crisp Telegram rounded eyes
+        // Find actual start of the first black module (accounts for quiet-zone margin)
+        var quietZone = 0
+        while (quietZone < count / 2 && !matrix.get(quietZone, quietZone)) {
+            quietZone++
+        }
         val finderSize = 7
+        val leftStart = quietZone
+        val rightStart = count - quietZone - finderSize
+
         fun isInFinderZone(x: Int, y: Int): Boolean {
-            val topLeft = x < finderSize && y < finderSize
-            val topRight = x >= count - finderSize && y < finderSize
-            val bottomLeft = x < finderSize && y >= count - finderSize
+            val topLeft = x in leftStart until (leftStart + finderSize) && y in leftStart until (leftStart + finderSize)
+            val topRight = x in rightStart until (rightStart + finderSize) && y in leftStart until (leftStart + finderSize)
+            val bottomLeft = x in leftStart until (leftStart + finderSize) && y in rightStart until (rightStart + finderSize)
             return topLeft || topRight || bottomLeft
         }
 
-        // Skip center modules covered by the circular Onyra emblem
         fun isInCenterLogoZone(x: Int, y: Int): Boolean {
             val dx = (x + 0.5f) - mid
             val dy = (y + 0.5f) - mid
             return (dx * dx + dy * dy) < (centerMargin * centerMargin)
         }
 
+        val moduleSize = cell * 0.88f
+        val moduleOffset = (cell - moduleSize) * 0.5f
+        val moduleRadius = CornerRadius(cell * 0.28f, cell * 0.28f)
+
         for (y in 0 until count) {
             for (x in 0 until count) {
                 if (!matrix.get(x, y)) continue
                 if (isInFinderZone(x, y) || isInCenterLogoZone(x, y)) continue
-                drawCircle(
+                drawRoundRect(
                     brush = brush,
-                    radius = cell * 0.43f,
-                    center = Offset((x + 0.5f) * cell, (y + 0.5f) * cell)
+                    topLeft = Offset(x * cell + moduleOffset, y * cell + moduleOffset),
+                    size = Size(moduleSize, moduleSize),
+                    cornerRadius = moduleRadius
                 )
             }
         }
 
         val finderOffsets = listOf(
-            0 to 0,
-            (count - finderSize) to 0,
-            0 to (count - finderSize)
+            leftStart to leftStart,
+            rightStart to leftStart,
+            leftStart to rightStart
         )
         finderOffsets.forEach { (fx, fy) ->
             val left = fx * cell
