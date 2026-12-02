@@ -139,8 +139,9 @@ fun QrPairingScreen(
     }
 
     val isTorReady = torState is TorBootstrapState.Ready
+    val hasAnyMode = enabledModes.isNotEmpty()
     val requiresTor = TransportMode.TOR in enabledModes
-    val canOperate = isTorReady || !requiresTor
+    val canOperate = hasAnyMode && (isTorReady || !requiresTor)
     var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
     // Auto-generate QR once ready for the selected modes (never show QR before ready to connect)
@@ -307,7 +308,31 @@ fun QrPairingScreen(
             }
         }
 
-        if (!canOperate) {
+        if (!hasAnyMode) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        "All Communication Modes Off",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        "By default Tor v3, LAN Wi-Fi, and P2P Direct are disabled. Tap a mode above or enable them in Settings to generate or scan a QR.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            }
+        } else if (!canOperate) {
             // Do NOT show or allow QR pairing until Tor is fully ready to connect
             Card(
                 modifier = Modifier.fillMaxWidth(),

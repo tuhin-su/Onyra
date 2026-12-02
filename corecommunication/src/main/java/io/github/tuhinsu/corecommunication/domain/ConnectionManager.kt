@@ -59,12 +59,16 @@ class ConnectionManager @Inject constructor(
     val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
     val pairingDescriptorStatus: StateFlow<String> = onionServiceManager.pairingDescriptorStatus
 
-    private val _enabledModes = MutableStateFlow(setOf(TransportMode.TOR))
+    private val _enabledModes = MutableStateFlow<Set<TransportMode>>(emptySet())
     val enabledModes: StateFlow<Set<TransportMode>> = _enabledModes.asStateFlow()
 
     fun setTransportModes(modes: Set<TransportMode>) {
-        require(modes.isNotEmpty()) { "Select at least one transport mode" }
         _enabledModes.value = modes
+        if (TransportMode.TOR !in modes) {
+            torManager.stop()
+        } else {
+            torManager.start()
+        }
         if (TransportMode.LAN in modes || TransportMode.P2P in modes) {
             directInboundServer.ensureStarted { transport -> handleInboundTransport(transport) }
         } else {

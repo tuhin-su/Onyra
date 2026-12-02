@@ -29,6 +29,7 @@ import io.github.tuhinsu.corecommunication.domain.RotationManager
 import io.github.tuhinsu.corecommunication.domain.RotationScope
 import io.github.tuhinsu.corecommunication.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.presentation.theme.ThemeMode
+import io.github.tuhinsu.onyra.service.BootCompletedReceiver
 import io.github.tuhinsu.onyra.service.ConnectionForegroundService
 import io.github.tuhinsu.onyra.service.MessageNotificationService
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -114,7 +115,7 @@ class MainViewModel @Inject constructor(
     private val _statusBanner = MutableStateFlow<String?>(null)
     val statusBanner: StateFlow<String?> = _statusBanner.asStateFlow()
 
-    private val prefs = context.getSharedPreferences("onyra_ui_prefs", Context.MODE_PRIVATE)
+    private val prefs = context.getSharedPreferences(BootCompletedReceiver.PREFS_NAME, Context.MODE_PRIVATE)
 
     val messagesByPeer: StateFlow<Map<String, List<ChatMessage>>> = messagingManager.observeAllMessages()
         .map { list ->
@@ -146,8 +147,12 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             _localIdentity.value = identityManager.getOrCreateIdentity()
         }
-        // Auto-start background Tor mesh service if enabled in Settings
-        if (_backgroundMeshEnabled.value) {
+        val savedModes = BootCompletedReceiver.loadSavedModes(
+            prefs.getStringSet(BootCompletedReceiver.KEY_ENABLED_MODES, emptySet()).orEmpty()
+        )
+        connectionManager.setTransportModes(savedModes)
+        // Auto-start background mesh service on startup if enabled and at least one mode is ON
+        if (_backgroundMeshEnabled.value && savedModes.isNotEmpty()) {
             ConnectionForegroundService.start(context)
         }
     }
@@ -182,19 +187,28 @@ class MainViewModel @Inject constructor(
     fun toggleTransportMode(mode: TransportMode) {
         val current = enabledModes.value
         val next = if (mode in current) current - mode else current + mode
-        if (next.isEmpty()) {
-            _statusBanner.value = "Select at least one mode (Tor, LAN, or P2P)"
-            return
-        }
+        prefs.edit()
+            .putStringSet(BootCompletedReceiver.KEY_ENABLED_MODES, next.map { it.name }.toSet())
+            .apply()
         connectionManager.setTransportModes(next)
+        if (_backgroundMeshEnabled.value && next.isNotEmpty()) {
+            ConnectionForegroundService.start(context)
+        }
         _qrPayload.value = null
         _qrExpiresAt.value = 0L
         _pairingError.value = null
-        generateQrInvitation()
+        if (next.isNotEmpty()) {
+            generateQrInvitation()
+        }
     }
 
     fun generateQrInvitation() {
         val modes = enabledModes.value
+        if (modes.isEmpty()) {
+            _qrPayload.value = null
+            _qrExpiresAt.value = 0L
+            return
+        }
         if (TransportMode.TOR in modes && torState.value !is TorBootstrapState.Ready) {
             _qrPayload.value = null
             _qrExpiresAt.value = 0L

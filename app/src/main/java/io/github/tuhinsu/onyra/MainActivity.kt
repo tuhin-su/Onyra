@@ -404,12 +404,14 @@ class MainActivity : ComponentActivity() {
                                     )
                                     OnyraTab.SETTINGS -> SecuritySettingsScreen(
                                         torState = torState,
+                                        enabledModes = enabledModes,
                                         backgroundMeshEnabled = backgroundMeshEnabled,
                                         themeMode = themeMode,
                                         trustedPeerCount = peers.size,
                                         connectedPeerCount = connectedIds.size,
                                         localIdentity = localIdentity,
                                         revokedKeys = revokedKeys,
+                                        onToggleTransportMode = vm::toggleTransportMode,
                                         onToggleBackgroundMesh = vm::setBackgroundMeshEnabled,
                                         onChangeThemeMode = vm::setThemeMode,
                                         onRestartMesh = vm::restartService,

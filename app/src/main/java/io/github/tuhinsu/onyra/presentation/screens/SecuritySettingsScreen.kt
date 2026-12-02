@@ -57,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.onyra.R
+import io.github.tuhinsu.corecommunication.core.network.TransportMode
 import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
 import io.github.tuhinsu.corecommunication.data.db.entity.KeyVersionEntity
 import io.github.tuhinsu.corecommunication.domain.LocalDeviceIdentity
@@ -74,12 +75,14 @@ import io.github.tuhinsu.onyra.presentation.theme.ThemeMode
 @Composable
 fun SecuritySettingsScreen(
     torState: TorBootstrapState,
+    enabledModes: Set<TransportMode> = emptySet(),
     backgroundMeshEnabled: Boolean,
     themeMode: ThemeMode,
     trustedPeerCount: Int,
     connectedPeerCount: Int,
     localIdentity: LocalDeviceIdentity?,
     revokedKeys: List<KeyVersionEntity>,
+    onToggleTransportMode: (TransportMode) -> Unit = {},
     onToggleBackgroundMesh: (Boolean) -> Unit,
     onChangeThemeMode: (ThemeMode) -> Unit,
     onRestartMesh: () -> Unit,
@@ -235,6 +238,52 @@ fun SecuritySettingsScreen(
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             ColorfulIconBadge(Icons.Default.BatteryChargingFull, OnyraOnlineGreen, modifier = Modifier.size(22.dp))
                             Text("Battery Optimization: Unrestricted", style = MaterialTheme.typography.labelSmall, color = OnyraOnlineGreen)
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionHeader("Communication Modes") }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val modeRows = listOf(
+                        Triple(
+                            TransportMode.TOR,
+                            "Tor v3 (TOR)",
+                            "Anonymous Tor v3 .onion circuits over private UDS & loopback"
+                        ),
+                        Triple(
+                            TransportMode.LAN,
+                            "LAN Wi-Fi (LAN)",
+                            "Direct local-network IPv4 TCP (wlan* / eth* interfaces)"
+                        ),
+                        Triple(
+                            TransportMode.P2P,
+                            "P2P Direct (P2P)",
+                            "Direct local-link IPv4 TCP (p2p* / ap* / hotspot / USB tethering)"
+                        )
+                    )
+                    modeRows.forEach { (mode, title, desc) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                Text(desc, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Switch(
+                                checked = mode in enabledModes,
+                                onCheckedChange = { onToggleTransportMode(mode) }
+                            )
                         }
                     }
                 }

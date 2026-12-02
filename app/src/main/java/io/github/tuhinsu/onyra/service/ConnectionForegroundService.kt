@@ -71,8 +71,18 @@ class ConnectionForegroundService : Service() {
     }
 
     private fun startMeshStack() {
+        val prefs = getSharedPreferences(BootCompletedReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+        val savedModes = BootCompletedReceiver.loadSavedModes(
+            prefs.getStringSet(BootCompletedReceiver.KEY_ENABLED_MODES, emptySet()).orEmpty()
+        )
         connectionManager.startInboundListener()
-        torManager.start()
+        connectionManager.setTransportModes(savedModes)
+
+        if (savedModes.isEmpty()) {
+            updateNotification("All communication modes OFF — enable in Settings")
+        } else if (io.github.tuhinsu.corecommunication.core.network.TransportMode.TOR !in savedModes) {
+            updateNotification("Direct mode active (${savedModes.joinToString { it.label }})")
+        }
 
         bootstrapJob?.cancel()
         bootstrapJob = scope.launch {
