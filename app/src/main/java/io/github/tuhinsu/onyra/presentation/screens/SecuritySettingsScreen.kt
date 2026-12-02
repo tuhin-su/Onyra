@@ -4,6 +4,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -21,8 +23,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -30,8 +34,10 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +83,9 @@ fun SecuritySettingsScreen(
     onToggleBackgroundMesh: (Boolean) -> Unit,
     onChangeThemeMode: (ThemeMode) -> Unit,
     onRestartMesh: () -> Unit,
-    onOpenLogs: () -> Unit
+    onOpenLogs: () -> Unit,
+    onExportBackup: (Uri, String) -> Unit,
+    onRestoreBackup: (Uri, String) -> Unit
 ) {
     FlagSecureEffect()
     val context = LocalContext.current
@@ -86,6 +94,16 @@ fun SecuritySettingsScreen(
     var ignoringBattery by remember {
         mutableStateOf(powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true)
     }
+    var pendingExportUri by remember { mutableStateOf<Uri?>(null) }
+    var pendingRestoreUri by remember { mutableStateOf<Uri?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream")
+    ) { uri -> pendingExportUri = uri }
+
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri -> pendingRestoreUri = uri }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -249,6 +267,40 @@ fun SecuritySettingsScreen(
             }
         }
 
+        item { SectionHeader("Backup & Restore") }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ColorfulIconBadge(Icons.Default.Key, OnyraAmber)
+                        Column {
+                            Text("Password-Encrypted Backup", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Encrypts identity, contacts, onion keys & history with PBKDF2 + AES-256-GCM",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { exportLauncher.launch("onyra-backup.onyra") },
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Export Backup") }
+                        OutlinedButton(
+                            onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+                            shape = RoundedCornerShape(12.dp)
+                        ) { Text("Restore Backup") }
+                    }
+                }
+            }
+        }
+
         item { SectionHeader("Identity & Security") }
 
         item {
@@ -303,5 +355,78 @@ fun SecuritySettingsScreen(
                 }
             }
         }
+    }
+
+    pendingExportUri?.let { uri ->
+        var pass by remember { mutableStateOf("") }
+        var confirm by remember { mutableStateOf("") }
+        val valid = pass.length >= 8 && pass == confirm
+        AlertDialog(
+            onDismissRequest = { pendingExportUri = null },
+            title = { Text("Encrypt Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter a strong password (min 8 chars). Without it, this backup cannot be decrypted.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        label = { Text("Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = confirm,
+                        onValueChange = { confirm = it },
+                        label = { Text("Confirm Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = valid,
+                    onClick = {
+                        pendingExportUri = null
+                        onExportBackup(uri, pass)
+                    }
+                ) { Text("Save Encrypted") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { pendingExportUri = null }) { Text("Cancel") }
+            }
+        )
+    }
+
+    pendingRestoreUri?.let { uri ->
+        var pass by remember { mutableStateOf("") }
+        AlertDialog(
+            onDismissRequest = { pendingRestoreUri = null },
+            title = { Text("Decrypt & Restore Backup") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Enter the password used when exporting this backup.", style = MaterialTheme.typography.bodySmall)
+                    OutlinedTextField(
+                        value = pass,
+                        onValueChange = { pass = it },
+                        label = { Text("Backup Password") },
+                        visualTransformation = PasswordVisualTransformation(),
+                        singleLine = true
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = pass.isNotEmpty(),
+                    onClick = {
+                        pendingRestoreUri = null
+                        onRestoreBackup(uri, pass)
+                    }
+                ) { Text("Restore") }
+            },
+            dismissButton = {
+                OutlinedButton(onClick = { pendingRestoreUri = null }) { Text("Cancel") }
+            }
+        )
     }
 }

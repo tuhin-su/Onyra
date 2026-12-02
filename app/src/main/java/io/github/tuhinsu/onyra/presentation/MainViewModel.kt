@@ -16,6 +16,7 @@ import io.github.tuhinsu.onyra.data.repository.KeyRepository
 import io.github.tuhinsu.onyra.data.repository.PeerRepository
 import io.github.tuhinsu.onyra.data.repository.RotationRepository
 import io.github.tuhinsu.onyra.domain.ApprovalManager
+import io.github.tuhinsu.onyra.domain.BackupManager
 import io.github.tuhinsu.onyra.domain.ConnectionManager
 import io.github.tuhinsu.onyra.domain.IdentityManager
 import io.github.tuhinsu.onyra.domain.LocalDeviceIdentity
@@ -54,7 +55,8 @@ class MainViewModel @Inject constructor(
     private val connectionManager: ConnectionManager,
     private val rotationManager: RotationManager,
     private val approvalManager: ApprovalManager,
-    private val wireGuardMeshManager: WireGuardMeshManager
+    private val wireGuardMeshManager: WireGuardMeshManager,
+    private val backupManager: BackupManager
 ) : ViewModel() {
 
     val torState: StateFlow<TorBootstrapState> = torManager.bootstrapState
@@ -292,5 +294,25 @@ class MainViewModel @Inject constructor(
 
     fun clearBanner() {
         _statusBanner.value = null
+    }
+
+    fun exportBackup(uri: android.net.Uri, password: String) {
+        viewModelScope.launch {
+            runCatching { backupManager.exportEncryptedBackup(uri, password) }
+                .onSuccess { _statusBanner.value = "Encrypted backup exported safely" }
+                .onFailure { _statusBanner.value = "Backup failed: ${it.message}" }
+        }
+    }
+
+    fun restoreBackup(uri: android.net.Uri, password: String) {
+        viewModelScope.launch {
+            runCatching { backupManager.restoreEncryptedBackup(uri, password) }
+                .onSuccess {
+                    _localIdentity.value = identityManager.getOrCreateIdentity()
+                    _statusBanner.value = "Backup restored! Restarting Tor mesh…"
+                    restartService()
+                }
+                .onFailure { _statusBanner.value = "Restore failed: ${it.message}" }
+        }
     }
 }

@@ -338,7 +338,9 @@ class MainActivity : ComponentActivity() {
                                         onToggleBackgroundMesh = vm::setBackgroundMeshEnabled,
                                         onChangeThemeMode = vm::setThemeMode,
                                         onRestartMesh = vm::restartService,
-                                        onOpenLogs = { showLogs = true }
+                                        onOpenLogs = { showLogs = true },
+                                        onExportBackup = vm::exportBackup,
+                                        onRestoreBackup = vm::restoreBackup
                                     )
                                 }
                             }
