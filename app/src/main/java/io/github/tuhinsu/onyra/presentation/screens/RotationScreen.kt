@@ -1,25 +1,34 @@
 package io.github.tuhinsu.onyra.presentation.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -27,7 +36,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.corecommunication.core.crypto.IdentityCrypto
 import io.github.tuhinsu.corecommunication.data.db.entity.PeerEntity
@@ -99,34 +110,102 @@ fun RotationScreen(
 
                 if (!sendToAll) {
                     if (peers.isEmpty()) {
-                        Text("No trusted contacts yet.", style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "No trusted contacts yet.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
                     } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "${selectedPeerIds.size} of ${peers.size} selected",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                TextButton(
+                                    onClick = {
+                                        selectedPeerIds = if (selectedPeerIds.size == peers.size) {
+                                            emptySet()
+                                        } else {
+                                            peers.map { it.peerId }.toSet()
+                                        }
+                                    }
+                                ) {
+                                    Text(if (selectedPeerIds.size == peers.size) "Clear All" else "Select All")
+                                }
+                            }
                             peers.forEach { peer ->
-                                val checked = peer.peerId in selectedPeerIds
-                                Row(
+                                val selected = peer.peerId in selectedPeerIds
+                                val shape = RoundedCornerShape(14.dp)
+                                Surface(
                                     modifier = Modifier
                                         .fillMaxWidth()
+                                        .clip(shape)
                                         .clickable {
-                                            selectedPeerIds = if (checked) {
+                                            selectedPeerIds = if (selected) {
                                                 selectedPeerIds - peer.peerId
                                             } else {
                                                 selectedPeerIds + peer.peerId
                                             }
                                         },
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = { isChecked ->
-                                            selectedPeerIds = if (isChecked) {
-                                                selectedPeerIds + peer.peerId
-                                            } else {
-                                                selectedPeerIds - peer.peerId
-                                            }
+                                    shape = shape,
+                                    color = if (selected) {
+                                        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f)
+                                    } else {
+                                        MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                                    },
+                                    border = BorderStroke(
+                                        width = if (selected) 1.5.dp else 1.dp,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                                         }
                                     )
-                                    Text(peer.displayName, style = MaterialTheme.typography.bodyMedium)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        PeerAvatar(
+                                            name = peer.displayName,
+                                            seed = peer.peerId,
+                                            isOnline = false,
+                                            sizeDp = 38
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(
+                                                peer.displayName,
+                                                style = MaterialTheme.typography.bodyMedium,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                peer.currentOnionAddress.take(18).ifBlank { peer.peerId.take(12) } + "…",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (selected) Icons.Default.CheckCircle else Icons.Outlined.Circle,
+                                            contentDescription = if (selected) "Selected" else "Not selected",
+                                            tint = if (selected) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                                            },
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
