@@ -24,7 +24,8 @@ class Socks5UdsConnector @Inject constructor(
         onionAddress: String,
         port: Int = 9000,
         isolationKey: String,
-        soTimeoutMs: Int = 45_000
+        connectTimeoutMs: Int = 60_000,
+        readTimeoutAfterConnectMs: Int = 0
     ): LocalSocket = withContext(Dispatchers.IO) {
         val cleanHost = onionAddress.trim().lowercase()
         require(cleanHost.endsWith(".onion")) { "Only .onion targets are permitted" }
@@ -37,7 +38,7 @@ class Socks5UdsConnector @Inject constructor(
                     LocalSocketAddress.Namespace.FILESYSTEM
                 )
             )
-            socket.soTimeout = soTimeoutMs
+            socket.soTimeout = connectTimeoutMs
             val out = socket.outputStream
             val input = DataInputStream(socket.inputStream)
 
@@ -83,8 +84,9 @@ class Socks5UdsConnector @Inject constructor(
 
             val replyHeader = ByteArray(4)
             input.readFully(replyHeader)
-            if (replyHeader[1] != 0x00.toByte()) {
-                throw IOException("Tor SOCKS5 CONNECT failed with code ${replyHeader[1]}")
+            val code = replyHeader[1].toInt() and 0xFF
+            if (code != 0) {
+                throw IOException("Tor SOCKS5 CONNECT failed: ${describeSocksError(code)} (code=$code)")
             }
 
             // Drain bound address bytes
@@ -97,11 +99,25 @@ class Socks5UdsConnector @Inject constructor(
                 0x04 -> input.readFully(ByteArray(16 + 2))
                 else -> throw IOException("Unknown SOCKS5 ATYP")
             }
+            socket.soTimeout = readTimeoutAfterConnectMs
             socket
         } catch (t: Throwable) {
             runCatching { socket.close() }
             throw t
         }
+    }
+
+    private fun describeSocksError(code: Int): String = when (code) {
+        0x01 -> "General SOCKS failure"
+        0x04 -> "Host unreachable"
+        0x05 -> "Connection refused"
+        0x06 -> "TTL expired"
+        0xF0 -> "Onion descriptor not found"
+        0xF1 -> "Onion descriptor invalid"
+        0xF2 -> "Onion introduction failed"
+        0xF3 -> "Onion rendezvous failed"
+        0xF6 -> "Onion service unreachable"
+        else -> "SOCKS error"
     }
 }
 

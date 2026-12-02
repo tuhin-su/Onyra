@@ -30,8 +30,8 @@ class OnionServiceManager @Inject constructor(
             virtualPort = VIRTUAL_PORT,
             targetEndpoint = inboundServer.torForwardTarget()
         )
-        // Wait up to 15s for Tor to publish the v3 descriptor so peers can reach it immediately
-        withTimeoutOrNull(15_000L) {
+        // Wait up to 30s for Tor to publish the v3 descriptor so peers can reach it immediately
+        withTimeoutOrNull(30_000L) {
             controlClient.events.firstOrNull { line ->
                 line.contains("HS_DESC") &&
                     line.contains("UPLOADED") &&

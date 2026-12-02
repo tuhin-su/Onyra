@@ -51,10 +51,22 @@ class TorManager @Inject constructor(
                 val torrc = storageLayout.ensureInitialized()
                 val torBin = resolveTorBinary()
                 if (torBin != null) {
-                    torProcess = ProcessBuilder(torBin.absolutePath, "-f", torrc.absolutePath)
+                    val proc = ProcessBuilder(torBin.absolutePath, "-f", torrc.absolutePath)
                         .directory(storageLayout.rootDir)
                         .redirectErrorStream(true)
                         .start()
+                    torProcess = proc
+                    // Drain Tor stdout/stderr continuously so the 64KB OS pipe never blocks libtor.so
+                    scope.launch {
+                        runCatching {
+                            proc.inputStream.bufferedReader().use { reader ->
+                                while (true) {
+                                    val line = reader.readLine() ?: break
+                                    AuditLogger.d("libtor", line)
+                                }
+                            }
+                        }
+                    }
                 } else {
                     // Fallback: trigger TorService intent if native binary is managed by tor-android Service
                     val intent = android.content.Intent(context, TorService::class.java)
@@ -63,7 +75,7 @@ class TorManager @Inject constructor(
 
                 // Wait for control.sock and cookie auth file to appear
                 var attempts = 0
-                while ((!storageLayout.controlSocketFile.exists() || !storageLayout.cookieAuthFile.exists()) && attempts < 60) {
+                while ((!storageLayout.controlSocketFile.exists() || storageLayout.cookieAuthFile.length() < 32L) && attempts < 60) {
                     if (torProcess != null && !torProcess!!.isAlive) {
                         val exit = torProcess!!.exitValue()
                         val err = runCatching { torProcess!!.errorStream.bufferedReader().readText().takeLast(200) }.getOrNull().orEmpty()

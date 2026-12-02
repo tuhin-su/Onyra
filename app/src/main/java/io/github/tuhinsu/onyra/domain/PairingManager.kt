@@ -161,7 +161,8 @@ class PairingManager @Inject constructor(
                         onionAddress = invite.onionAddress,
                         port = OnionServiceManager.VIRTUAL_PORT,
                         isolationKey = invite.deviceId,
-                        soTimeoutMs = 75_000
+                        connectTimeoutMs = 60_000,
+                        readTimeoutAfterConnectMs = 75_000
                     )
                     break
                 } catch (t: Throwable) {

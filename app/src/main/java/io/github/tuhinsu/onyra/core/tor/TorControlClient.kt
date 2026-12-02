@@ -44,7 +44,7 @@ class TorControlClient @Inject constructor() {
     private var writer: BufferedWriter? = null
     private var readerJob: Job? = null
 
-    private val _events = MutableSharedFlow<String>(extraBufferCapacity = 64)
+    private val _events = MutableSharedFlow<String>(replay = 16, extraBufferCapacity = 64)
     val events: SharedFlow<String> = _events.asSharedFlow()
 
     suspend fun connectAndAuthenticate(controlSocketPath: String, cookieFile: File) = withContext(Dispatchers.IO) {

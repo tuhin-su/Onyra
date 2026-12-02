@@ -34,20 +34,19 @@ class TorStorageLayout @Inject constructor(
         controlDir
         socketsDir
 
-        // Remove stale socket files from previous crashes before Tor binds.
-        listOf(controlSocketFile, socksSocketFile, inboundSocketFile).forEach { sock ->
-            if (sock.exists()) sock.delete()
+        // Remove stale socket & cookie files from previous runs before Tor binds.
+        listOf(controlSocketFile, socksSocketFile, inboundSocketFile, cookieAuthFile).forEach { f ->
+            if (f.exists()) f.delete()
         }
 
         val torrcContent = buildString {
             appendLine("DataDirectory ${dataDir.absolutePath}")
-            appendLine("SocksPort unix:${socksSocketFile.absolutePath} IsolateSOCKSAuth")
+            appendLine("SocksPort unix:${socksSocketFile.absolutePath} IsolateSOCKSAuth ExtendedErrors")
             appendLine("ControlPort unix:${controlSocketFile.absolutePath}")
             appendLine("CookieAuthentication 1")
             appendLine("CookieAuthFile ${cookieAuthFile.absolutePath}")
             appendLine("CookieAuthFileGroupReadable 0")
             appendLine("ClientOnly 1")
-            appendLine("AvoidDiskWrites 1")
             appendLine("SafeLogging 1")
             appendLine("Log notice stderr")
         }
