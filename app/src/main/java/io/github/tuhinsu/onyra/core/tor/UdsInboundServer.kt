@@ -1,9 +1,5 @@
 package io.github.tuhinsu.onyra.core.tor
 
-import android.net.LocalServerSocket
-import android.net.LocalSocket
-import android.system.Os
-import android.system.OsConstants
 import io.github.tuhinsu.onyra.core.security.AuditLogger
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -11,44 +7,47 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.io.File
-import java.io.FileDescriptor
-import java.net.InetSocketAddress
-import java.net.SocketAddress
+import java.io.InputStream
+import java.io.OutputStream
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Binds a FILESYSTEM Unix Domain Socket inside filesDir/tor/sockets/ using android.system.Os
- * and wraps the FileDescriptor in LocalServerSocket so C-Tor can forward HiddenServicePort
- * streams directly without opening any TCP listener.
+ * Accepts incoming Tor onion-service streams on a strictly loopback-only (127.0.0.1)
+ * ephemeral port (never 0.0.0.0 or LAN), avoiding Android hidden-API restrictions
+ * on FILESYSTEM Unix domain server sockets while Tor control & SOCKS5 remain UDS-only.
  */
 @Singleton
-class UdsInboundServer @Inject constructor(
-    private val storageLayout: TorStorageLayout
-) {
+class UdsInboundServer @Inject constructor() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private var serverSocket: LocalServerSocket? = null
+    private var loopbackServer: ServerSocket? = null
     private var acceptJob: Job? = null
 
-    @Synchronized
-    fun start(onIncomingConnection: suspend (LocalSocket) -> Unit) {
-        if (acceptJob?.isActive == true) return
-        val socketFile = storageLayout.inboundSocketFile
-        if (socketFile.exists()) socketFile.delete()
+    @Volatile
+    private var activeTarget: String? = null
 
-        val fd = bindFilesystemUnixSocket(socketFile)
-        val server = LocalServerSocket(fd)
-        serverSocket = server
+    fun torForwardTarget(): String =
+        activeTarget ?: error("Inbound server not started")
+
+    @Synchronized
+    fun start(onIncomingConnection: suspend (StreamTransport) -> Unit) {
+        if (acceptJob?.isActive == true) return
+
+        val server = ServerSocket(0, 64, InetAddress.getLoopbackAddress())
+        loopbackServer = server
+        activeTarget = "127.0.0.1:${server.localPort}"
 
         acceptJob = scope.launch {
-            AuditLogger.i("UdsInbound", "Listening on private FILESYSTEM UDS")
+            AuditLogger.i("UdsInbound", "Listening on loopback-only endpoint")
             while (isActive) {
                 try {
                     val client = server.accept()
-                    launch { onIncomingConnection(client) }
+                    launch { onIncomingConnection(TcpSocketTransport(client)) }
                 } catch (t: Throwable) {
-                    if (isActive) AuditLogger.w("UdsInbound", "Accept error", t)
+                    if (isActive) AuditLogger.w("UdsInbound", "Loopback accept error", t)
                     break
                 }
             }
@@ -59,26 +58,14 @@ class UdsInboundServer @Inject constructor(
     fun stop() {
         acceptJob?.cancel()
         acceptJob = null
-        runCatching { serverSocket?.close() }
-        serverSocket = null
-        storageLayout.inboundSocketFile.delete()
+        activeTarget = null
+        runCatching { loopbackServer?.close() }
+        loopbackServer = null
     }
+}
 
-    private fun bindFilesystemUnixSocket(socketFile: File): FileDescriptor {
-        val fd = Os.socket(OsConstants.AF_UNIX, OsConstants.SOCK_STREAM, 0)
-        try {
-            // Android API 26+ supports UnixSocketAddress via java.net.UnixDomainSocketAddress on API 34+,
-            // or android.system.UnixSocketAddress via reflection/hidden API; fallback to Os.bind if available.
-            val unixAddrClass = Class.forName("android.system.UnixSocketAddress")
-            val createMethod = unixAddrClass.getMethod("createFileSystem", String::class.java)
-            val addr = createMethod.invoke(null, socketFile.absolutePath) as SocketAddress
-            Os.bind(fd, addr)
-            Os.listen(fd, 64)
-            Os.chmod(socketFile.absolutePath, 448) // 0700
-            return fd
-        } catch (t: Throwable) {
-            runCatching { Os.close(fd) }
-            throw IllegalStateException("Failed to bind FILESYSTEM UDS at ${socketFile.name}", t)
-        }
-    }
+private class TcpSocketTransport(private val socket: Socket) : StreamTransport {
+    override val inputStream: InputStream = socket.getInputStream()
+    override val outputStream: OutputStream = socket.getOutputStream()
+    override fun close() = socket.close()
 }

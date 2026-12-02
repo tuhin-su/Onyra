@@ -70,9 +70,9 @@ class TorControlClient @Inject constructor() {
     suspend fun addOnion(
         privateKeySpec: String = "NEW:ED25519-V3",
         virtualPort: Int = 9000,
-        targetUnixSocketPath: String
+        targetEndpoint: String
     ): OnionCreationResult = withContext(Dispatchers.IO) {
-        val cmd = "ADD_ONION $privateKeySpec Flags=Detach Port=$virtualPort,unix:$targetUnixSocketPath"
+        val cmd = "ADD_ONION $privateKeySpec Flags=Detach Port=$virtualPort,$targetEndpoint"
         val lines = sendCommand(cmd)
         val ok = lines.lastOrNull()?.startsWith("250") == true
         require(ok) { "ADD_ONION failed: ${lines.lastOrNull()}" }

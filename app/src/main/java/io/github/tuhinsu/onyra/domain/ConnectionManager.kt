@@ -54,8 +54,8 @@ class ConnectionManager @Inject constructor(
     val incomingMessages: SharedFlow<IncomingPeerMessage> = _incomingMessages.asSharedFlow()
 
     fun startInboundListener() {
-        inboundServer.start { localSocket ->
-            handleInboundTransport(LocalSocketTransport(localSocket))
+        inboundServer.start { transport ->
+            handleInboundTransport(transport)
         }
     }
 

@@ -16,7 +16,7 @@ import javax.inject.Singleton
 @Singleton
 class OnionServiceManager @Inject constructor(
     private val controlClient: TorControlClient,
-    private val storageLayout: TorStorageLayout,
+    private val inboundServer: UdsInboundServer,
     private val keystoreManager: KeystoreManager,
     private val peerRepository: PeerRepository
 ) {
@@ -27,7 +27,7 @@ class OnionServiceManager @Inject constructor(
         val result = controlClient.addOnion(
             privateKeySpec = "NEW:ED25519-V3",
             virtualPort = VIRTUAL_PORT,
-            targetUnixSocketPath = storageLayout.inboundSocketFile.absolutePath
+            targetEndpoint = inboundServer.torForwardTarget()
         )
         AuditLogger.i("OnionService", "Created ephemeral pairing service: ${AuditLogger.redactOnion(result.onionAddress)}")
         return result
@@ -41,7 +41,7 @@ class OnionServiceManager @Inject constructor(
         val result = controlClient.addOnion(
             privateKeySpec = "NEW:ED25519-V3",
             virtualPort = VIRTUAL_PORT,
-            targetUnixSocketPath = storageLayout.inboundSocketFile.absolutePath
+            targetEndpoint = inboundServer.torForwardTarget()
         )
         val keyAlias = onionKeyAlias(peerId, version)
         result.privateKeyBlob?.let { blob ->
@@ -81,7 +81,7 @@ class OnionServiceManager @Inject constructor(
                 controlClient.addOnion(
                     privateKeySpec = keySpec,
                     virtualPort = VIRTUAL_PORT,
-                    targetUnixSocketPath = storageLayout.inboundSocketFile.absolutePath
+                    targetEndpoint = inboundServer.torForwardTarget()
                 )
             }.onFailure {
                 AuditLogger.w("OnionService", "Failed to restore onion service for peer", it)
