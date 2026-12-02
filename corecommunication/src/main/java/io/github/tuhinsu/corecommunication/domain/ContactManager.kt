@@ -98,8 +98,11 @@ class ContactManager @Inject constructor(
         runCatching {
             val activeSvc = peerRepository.getActiveLocalOnionService(peerId)
             if (activeSvc != null) {
-                onionServiceManager.retireService(activeSvc.onionServiceId)
-                peerRepository.retireOnionService(activeSvc.onionServiceId, System.currentTimeMillis())
+                onionServiceManager.retireOnionService(
+                    serviceId = activeSvc.serviceId,
+                    peerId = peerId,
+                    version = activeSvc.serviceKeyVersion
+                )
             }
         }
         messageRepository.deleteForPeer(peerId)
