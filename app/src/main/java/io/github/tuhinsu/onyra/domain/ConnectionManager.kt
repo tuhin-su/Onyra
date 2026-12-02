@@ -106,7 +106,13 @@ class ConnectionManager @Inject constructor(
         try {
             AuditLogger.tor("InboundRx", "Inbound Tor stream accepted")
             val localIdentity = identityManager.getOrCreateIdentity()
-            val first = BinaryFrameCodec.readFrame(transport.inputStream)
+            val first = try {
+                BinaryFrameCodec.readFrame(transport.inputStream)
+            } catch (_: java.io.EOFException) {
+                AuditLogger.d("InboundRx", "Inbound stream closed before first frame (probe/self-test)")
+                runCatching { transport.close() }
+                return
+            }
             AuditLogger.traffic("InboundRx", "Received ${first.type.name} (${first.payload.size}B)")
 
             if (first.type == FrameType.PAIRING_REQUEST) {
