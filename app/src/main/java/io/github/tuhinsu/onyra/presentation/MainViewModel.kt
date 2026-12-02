@@ -13,6 +13,7 @@ import io.github.tuhinsu.onyra.core.tor.Socks5UdsConnector
 import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
 import io.github.tuhinsu.onyra.core.tor.TorManager
 import io.github.tuhinsu.onyra.data.db.entity.KeyVersionEntity
+import io.github.tuhinsu.onyra.data.db.entity.MessageStatus
 import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.data.db.entity.RotationEntity
 import io.github.tuhinsu.onyra.data.repository.KeyRepository
@@ -23,6 +24,7 @@ import io.github.tuhinsu.onyra.domain.BackupManager
 import io.github.tuhinsu.onyra.domain.ConnectionManager
 import io.github.tuhinsu.onyra.domain.IdentityManager
 import io.github.tuhinsu.onyra.domain.LocalDeviceIdentity
+import io.github.tuhinsu.onyra.domain.MessagingManager
 import io.github.tuhinsu.onyra.domain.PairingManager
 import io.github.tuhinsu.onyra.domain.RotationManager
 import io.github.tuhinsu.onyra.domain.VerifiedPairingCandidate
@@ -32,6 +34,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -43,6 +46,7 @@ data class ChatMessage(
     val peerId: String,
     val text: String,
     val isOutgoing: Boolean,
+    val status: MessageStatus = MessageStatus.SENT,
     val timestamp: Long = System.currentTimeMillis()
 )
 
@@ -58,6 +62,7 @@ class MainViewModel @Inject constructor(
     private val rotationRepository: RotationRepository,
     private val pairingManager: PairingManager,
     private val connectionManager: ConnectionManager,
+    private val messagingManager: MessagingManager,
     private val rotationManager: RotationManager,
     private val approvalManager: ApprovalManager,
     private val wireGuardMeshManager: WireGuardMeshManager,
@@ -104,8 +109,22 @@ class MainViewModel @Inject constructor(
 
     private val prefs = context.getSharedPreferences("onyra_ui_prefs", Context.MODE_PRIVATE)
 
-    private val _messagesByPeer = MutableStateFlow<Map<String, List<ChatMessage>>>(emptyMap())
-    val messagesByPeer: StateFlow<Map<String, List<ChatMessage>>> = _messagesByPeer.asStateFlow()
+    val messagesByPeer: StateFlow<Map<String, List<ChatMessage>>> = messagingManager.observeAllMessages()
+        .map { list ->
+            list.groupBy { it.peerId }.mapValues { (_, msgs) ->
+                msgs.map {
+                    ChatMessage(
+                        id = it.id,
+                        peerId = it.peerId,
+                        text = it.text,
+                        isOutgoing = it.isOutgoing,
+                        status = it.status,
+                        timestamp = it.timestamp
+                    )
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     private val _backgroundMeshEnabled = MutableStateFlow(prefs.getBoolean("bg_mesh", true))
     val backgroundMeshEnabled: StateFlow<Boolean> = _backgroundMeshEnabled.asStateFlow()
@@ -123,27 +142,6 @@ class MainViewModel @Inject constructor(
         // Auto-start background Tor mesh service if enabled in Settings
         if (_backgroundMeshEnabled.value) {
             ConnectionForegroundService.start(context)
-        }
-        viewModelScope.launch {
-            connectionManager.incomingMessages.collect { incoming ->
-                if (incoming.frame.type == FrameType.DATA) {
-                    val text = String(incoming.frame.payload, Charsets.UTF_8)
-                    appendMessage(
-                        ChatMessage(
-                            peerId = incoming.peerId,
-                            text = text,
-                            isOutgoing = false
-                        )
-                    )
-                }
-            }
-        }
-    }
-
-    private fun appendMessage(msg: ChatMessage) {
-        _messagesByPeer.update { current ->
-            val list = current[msg.peerId].orEmpty() + msg
-            current + (msg.peerId to list)
         }
     }
 
@@ -270,12 +268,13 @@ class MainViewModel @Inject constructor(
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         viewModelScope.launch {
-            val sent = connectionManager.sendData(peerId, trimmed.toByteArray(Charsets.UTF_8), FrameType.DATA)
-            if (sent) {
-                appendMessage(ChatMessage(peerId = peerId, text = trimmed, isOutgoing = true))
-            } else {
-                _statusBanner.value = "Peer offline — start mesh or wait for Tor connection"
-            }
+            messagingManager.sendMessage(peerId, trimmed)
+        }
+    }
+
+    fun retryMessage(messageId: String) {
+        viewModelScope.launch {
+            messagingManager.retryMessage(messageId)
         }
     }
 

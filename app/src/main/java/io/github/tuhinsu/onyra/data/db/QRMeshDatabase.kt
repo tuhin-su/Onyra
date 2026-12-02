@@ -6,12 +6,14 @@ import androidx.room.TypeConverters
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import io.github.tuhinsu.onyra.data.db.dao.KeyVersionDao
+import io.github.tuhinsu.onyra.data.db.dao.MessageDao
 import io.github.tuhinsu.onyra.data.db.dao.OnionServiceDao
 import io.github.tuhinsu.onyra.data.db.dao.PeerDao
 import io.github.tuhinsu.onyra.data.db.dao.RotationDao
 import io.github.tuhinsu.onyra.data.db.dao.SessionDao
 import io.github.tuhinsu.onyra.data.db.entity.DbConverters
 import io.github.tuhinsu.onyra.data.db.entity.KeyVersionEntity
+import io.github.tuhinsu.onyra.data.db.entity.MessageEntity
 import io.github.tuhinsu.onyra.data.db.entity.OnionServiceEntity
 import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.data.db.entity.RotationEntity
@@ -23,9 +25,10 @@ import io.github.tuhinsu.onyra.data.db.entity.SessionEntity
         OnionServiceEntity::class,
         KeyVersionEntity::class,
         SessionEntity::class,
-        RotationEntity::class
+        RotationEntity::class,
+        MessageEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = true
 )
 @TypeConverters(DbConverters::class)
@@ -35,13 +38,32 @@ abstract class QRMeshDatabase : RoomDatabase() {
     abstract fun keyVersionDao(): KeyVersionDao
     abstract fun sessionDao(): SessionDao
     abstract fun rotationDao(): RotationDao
+    abstract fun messageDao(): MessageDao
 
     companion object {
         const val DB_NAME = "qrmesh.db"
 
         val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
-                // Reserved for future schema migrations.
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `messages` (
+                        `id` TEXT NOT NULL,
+                        `peerId` TEXT NOT NULL,
+                        `text` TEXT NOT NULL,
+                        `isOutgoing` INTEGER NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `timestamp` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_messages_peerId` ON `messages` (`peerId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_messages_peerId_timestamp` ON `messages` (`peerId`, `timestamp`)"
+                )
             }
         }
     }

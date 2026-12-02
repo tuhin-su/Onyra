@@ -54,6 +54,8 @@ class ConnectionManager @Inject constructor(
     private val _incomingMessages = MutableSharedFlow<IncomingPeerMessage>(extraBufferCapacity = 128)
     val incomingMessages: SharedFlow<IncomingPeerMessage> = _incomingMessages.asSharedFlow()
 
+    fun isPeerConnected(peerId: String): Boolean = activeSessions.containsKey(peerId)
+
     fun startInboundListener() {
         inboundServer.start { transport ->
             handleInboundTransport(transport)

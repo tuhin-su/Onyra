@@ -23,9 +23,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.DoneAll
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -52,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import io.github.tuhinsu.onyra.data.db.entity.MessageStatus
 import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.presentation.ChatMessage
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
@@ -109,7 +113,7 @@ fun ChatScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                if (isOnline) "Tor v3 encrypted • online" else "Offline • tap Connect",
+                                if (isOnline) "Tor v3 encrypted • online" else "Offline • auto-queues & sends via Tor",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (isOnline) OnyraOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -281,11 +285,22 @@ private fun MessageBubble(msg: ChatMessage) {
                         color = if (msg.isOutgoing) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (msg.isOutgoing) {
+                        val (icon, desc) = when (msg.status) {
+                            MessageStatus.QUEUED -> Icons.Default.Schedule to "Queued"
+                            MessageStatus.SENDING -> Icons.Default.Schedule to "Sending"
+                            MessageStatus.SENT -> Icons.Default.Done to "Sent"
+                            MessageStatus.DELIVERED -> Icons.Default.DoneAll to "Delivered"
+                            MessageStatus.FAILED -> Icons.Default.ErrorOutline to "Failed"
+                        }
                         Icon(
-                            Icons.Default.DoneAll,
-                            contentDescription = "Sent",
+                            icon,
+                            contentDescription = desc,
                             modifier = Modifier.size(14.dp),
-                            tint = Color.White
+                            tint = if (msg.status == MessageStatus.DELIVERED) {
+                                Color.White
+                            } else {
+                                Color.White.copy(alpha = 0.8f)
+                            }
                         )
                     }
                 }

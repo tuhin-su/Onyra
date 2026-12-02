@@ -150,10 +150,11 @@ class TorControlClient @Inject constructor() {
     private val onionIdRegex = Regex("""[a-z2-7]{56}(?:\.onion)?""")
 
     private fun logTorEvent(line: String) {
-        val shouldLog = line.startsWith("650 STREAM ") ||
-            line.startsWith("650 HS_DESC ") ||
-            (line.startsWith("650 CIRC ") && (line.contains(" FAILED ") || line.contains(" CLOSED ")))
-        if (!shouldLog) return
+        // Only log user SOCKS5 stream events and HS_DESC UPLOADED/FAILED; skip noisy internal Tor circuit probes.
+        val isUserStream = line.startsWith("650 STREAM ") && line.contains("CLIENT_PROTOCOL=SOCKS5")
+        val isImportantHsDesc = line.startsWith("650 HS_DESC ") &&
+            (line.contains(" UPLOADED ") || line.contains(" FAILED "))
+        if (!isUserStream && !isImportantHsDesc) return
         val redacted = onionIdRegex.replace(line) { m -> "${m.value.take(4)}...redacted" }
         AuditLogger.tor("TorEvent", redacted)
     }

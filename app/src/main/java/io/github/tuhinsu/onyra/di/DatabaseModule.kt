@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import io.github.tuhinsu.onyra.data.db.QRMeshDatabase
 import io.github.tuhinsu.onyra.data.db.dao.KeyVersionDao
+import io.github.tuhinsu.onyra.data.db.dao.MessageDao
 import io.github.tuhinsu.onyra.data.db.dao.OnionServiceDao
 import io.github.tuhinsu.onyra.data.db.dao.PeerDao
 import io.github.tuhinsu.onyra.data.db.dao.RotationDao
@@ -36,4 +37,5 @@ object DatabaseModule {
     @Provides fun provideKeyVersionDao(db: QRMeshDatabase): KeyVersionDao = db.keyVersionDao()
     @Provides fun provideSessionDao(db: QRMeshDatabase): SessionDao = db.sessionDao()
     @Provides fun provideRotationDao(db: QRMeshDatabase): RotationDao = db.rotationDao()
+    @Provides fun provideMessageDao(db: QRMeshDatabase): MessageDao = db.messageDao()
 }

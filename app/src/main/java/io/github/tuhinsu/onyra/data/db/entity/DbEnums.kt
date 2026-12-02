@@ -44,6 +44,14 @@ enum class ApprovalStatus {
     FAILED
 }
 
+enum class MessageStatus {
+    QUEUED,
+    SENDING,
+    SENT,
+    DELIVERED,
+    FAILED
+}
+
 class DbConverters {
     @TypeConverter fun fromTrustedStatus(v: TrustedStatus): String = v.name
     @TypeConverter fun toTrustedStatus(v: String): TrustedStatus = TrustedStatus.valueOf(v)
@@ -62,4 +70,7 @@ class DbConverters {
 
     @TypeConverter fun fromApprovalStatus(v: ApprovalStatus): String = v.name
     @TypeConverter fun toApprovalStatus(v: String): ApprovalStatus = ApprovalStatus.valueOf(v)
+
+    @TypeConverter fun fromMessageStatus(v: MessageStatus): String = v.name
+    @TypeConverter fun toMessageStatus(v: String): MessageStatus = MessageStatus.valueOf(v)
 }

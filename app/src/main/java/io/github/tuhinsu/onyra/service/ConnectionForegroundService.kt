@@ -22,6 +22,7 @@ import io.github.tuhinsu.onyra.core.tor.TorManager
 import io.github.tuhinsu.onyra.data.repository.PeerRepository
 import io.github.tuhinsu.onyra.domain.ApprovalManager
 import io.github.tuhinsu.onyra.domain.ConnectionManager
+import io.github.tuhinsu.onyra.domain.MessagingManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +39,7 @@ class ConnectionForegroundService : Service() {
     @Inject lateinit var torManager: TorManager
     @Inject lateinit var onionServiceManager: OnionServiceManager
     @Inject lateinit var connectionManager: ConnectionManager
+    @Inject lateinit var messagingManager: MessagingManager
     @Inject lateinit var approvalManager: ApprovalManager
     @Inject lateinit var peerRepository: PeerRepository
 
