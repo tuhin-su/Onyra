@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
                 val torState by vm.torState.collectAsStateWithLifecycle()
                 val enabledModes by vm.enabledModes.collectAsStateWithLifecycle()
                 val backgroundMeshEnabled by vm.backgroundMeshEnabled.collectAsStateWithLifecycle()
+                val startOnBoot by vm.startOnBoot.collectAsStateWithLifecycle()
                 val localIdentity by vm.localIdentity.collectAsStateWithLifecycle()
                 val peers by vm.trustedPeers.collectAsStateWithLifecycle()
                 val connectedIds by vm.connectedPeerIds.collectAsStateWithLifecycle()
@@ -406,6 +407,7 @@ class MainActivity : ComponentActivity() {
                                         torState = torState,
                                         enabledModes = enabledModes,
                                         backgroundMeshEnabled = backgroundMeshEnabled,
+                                        startOnBoot = startOnBoot,
                                         themeMode = themeMode,
                                         trustedPeerCount = peers.size,
                                         connectedPeerCount = connectedIds.size,
@@ -413,6 +415,7 @@ class MainActivity : ComponentActivity() {
                                         revokedKeys = revokedKeys,
                                         onToggleTransportMode = vm::toggleTransportMode,
                                         onToggleBackgroundMesh = vm::setBackgroundMeshEnabled,
+                                        onToggleStartOnBoot = vm::setStartOnBoot,
                                         onChangeThemeMode = vm::setThemeMode,
                                         onRestartMesh = vm::restartService,
                                         onOpenLogs = { showLogs = true },

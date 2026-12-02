@@ -134,8 +134,11 @@ class MainViewModel @Inject constructor(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    private val _backgroundMeshEnabled = MutableStateFlow(prefs.getBoolean("bg_mesh", true))
+    private val _backgroundMeshEnabled = MutableStateFlow(prefs.getBoolean(BootCompletedReceiver.KEY_BG_MESH, true))
     val backgroundMeshEnabled: StateFlow<Boolean> = _backgroundMeshEnabled.asStateFlow()
+
+    private val _startOnBoot = MutableStateFlow(prefs.getBoolean(BootCompletedReceiver.KEY_START_ON_BOOT, true))
+    val startOnBoot: StateFlow<Boolean> = _startOnBoot.asStateFlow()
 
     private val _themeMode = MutableStateFlow(
         runCatching { ThemeMode.valueOf(prefs.getString("theme_mode", ThemeMode.SYSTEM.name)!!) }
@@ -177,6 +180,12 @@ class MainViewModel @Inject constructor(
 
     fun setBackgroundMeshEnabled(enabled: Boolean) {
         if (enabled) startService() else stopService()
+    }
+
+    fun setStartOnBoot(enabled: Boolean) {
+        _startOnBoot.value = enabled
+        prefs.edit().putBoolean(BootCompletedReceiver.KEY_START_ON_BOOT, enabled).apply()
+        _statusBanner.value = if (enabled) "Auto-start on boot enabled" else "Auto-start on boot disabled"
     }
 
     fun setThemeMode(mode: ThemeMode) {

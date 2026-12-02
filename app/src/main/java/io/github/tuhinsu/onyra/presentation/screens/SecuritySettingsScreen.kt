@@ -77,6 +77,7 @@ fun SecuritySettingsScreen(
     torState: TorBootstrapState,
     enabledModes: Set<TransportMode> = emptySet(),
     backgroundMeshEnabled: Boolean,
+    startOnBoot: Boolean = true,
     themeMode: ThemeMode,
     trustedPeerCount: Int,
     connectedPeerCount: Int,
@@ -84,6 +85,7 @@ fun SecuritySettingsScreen(
     revokedKeys: List<KeyVersionEntity>,
     onToggleTransportMode: (TransportMode) -> Unit = {},
     onToggleBackgroundMesh: (Boolean) -> Unit,
+    onToggleStartOnBoot: (Boolean) -> Unit = {},
     onChangeThemeMode: (ThemeMode) -> Unit,
     onRestartMesh: () -> Unit,
     onOpenLogs: () -> Unit,
@@ -185,6 +187,22 @@ fun SecuritySettingsScreen(
                             }
                         }
                         Switch(checked = backgroundMeshEnabled, onCheckedChange = onToggleBackgroundMesh)
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Start on Boot / Reboot", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                "Auto-start enabled communication modes after phone restart",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = startOnBoot, onCheckedChange = onToggleStartOnBoot)
                     }
 
                     when (torState) {
