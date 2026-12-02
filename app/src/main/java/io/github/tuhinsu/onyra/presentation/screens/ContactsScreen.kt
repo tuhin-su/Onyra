@@ -2,7 +2,9 @@ package io.github.tuhinsu.onyra.presentation.screens
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,11 +18,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -38,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -47,8 +53,19 @@ import io.github.tuhinsu.onyra.R
 import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
 import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.presentation.ChatMessage
+import io.github.tuhinsu.onyra.presentation.components.StatusBadgeChip
+import io.github.tuhinsu.onyra.presentation.theme.OnyraAmber
+import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
+import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
 import io.github.tuhinsu.onyra.presentation.theme.OnyraOnlineGreen
+import io.github.tuhinsu.onyra.presentation.theme.OnyraTeal
 import kotlin.math.absoluteValue
+
+private enum class ChatFilter(val label: String) {
+    ALL("All"),
+    ONLINE("Online"),
+    WIREGUARD("WG USB")
+}
 
 @Composable
 fun ContactsScreen(
@@ -56,15 +73,24 @@ fun ContactsScreen(
     connectedPeerIds: Set<String>,
     torState: TorBootstrapState,
     messagesByPeer: Map<String, List<ChatMessage>>,
+    selectedPeerId: String? = null,
     onSelectPeer: (PeerEntity) -> Unit,
     onOpenPairQr: () -> Unit
 ) {
     var query by remember { mutableStateOf("") }
-    val filtered = remember(peers, query) {
-        if (query.isBlank()) peers
-        else peers.filter {
-            it.displayName.contains(query, ignoreCase = true) ||
-                it.currentOnionAddress.contains(query, ignoreCase = true)
+    var filter by remember { mutableStateOf(ChatFilter.ALL) }
+
+    val filtered = remember(peers, query, filter, connectedPeerIds) {
+        peers.filter { peer ->
+            val matchesQuery = query.isBlank() ||
+                peer.displayName.contains(query, ignoreCase = true) ||
+                peer.currentOnionAddress.contains(query, ignoreCase = true)
+            val matchesFilter = when (filter) {
+                ChatFilter.ALL -> true
+                ChatFilter.ONLINE -> connectedPeerIds.contains(peer.peerId)
+                ChatFilter.WIREGUARD -> peer.wireGuardOptIn
+            }
+            matchesQuery && matchesFilter
         }
     }
 
@@ -73,7 +99,8 @@ fun ContactsScreen(
             FloatingActionButton(
                 onClick = onOpenPairQr,
                 containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+                shape = RoundedCornerShape(16.dp)
             ) {
                 Icon(Icons.Default.QrCode2, contentDescription = "Pair New Contact")
             }
@@ -85,11 +112,18 @@ fun ContactsScreen(
                 .background(MaterialTheme.colorScheme.background)
                 .padding(padding)
         ) {
-            // Modern Telegram/WhatsApp Header
+            // Colorful Onyra Top Header
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surface)
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                OnyraGradientStart.copy(alpha = 0.14f),
+                                OnyraGradientEnd.copy(alpha = 0.10f)
+                            )
+                        )
+                    )
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -98,9 +132,16 @@ fun ContactsScreen(
                     Image(
                         painter = painterResource(id = R.drawable.onyra_logo_full),
                         contentDescription = "Onyra",
-                        modifier = Modifier.size(32.dp).clip(CircleShape)
+                        modifier = Modifier.size(34.dp).clip(CircleShape)
                     )
-                    Text("Onyra", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Column {
+                        Text("Onyra", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text(
+                            "${peers.size} trusted • ${connectedPeerIds.size} online",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
                 TorStatusPill(torState)
             }
@@ -121,8 +162,29 @@ fun ContactsScreen(
                 ),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             )
+
+            // Smart Quick Filter Chips
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ChatFilter.entries.forEach { item ->
+                    FilterChip(
+                        selected = filter == item,
+                        onClick = { filter = item },
+                        label = { Text(item.label) },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
+                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    )
+                }
+            }
 
             if (filtered.isEmpty()) {
                 Column(
@@ -130,7 +192,11 @@ fun ContactsScreen(
                     verticalArrangement = Arrangement.Center,
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("No encrypted chats yet", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    Text(
+                        if (peers.isEmpty()) "No encrypted chats yet" else "No matching contacts",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         "Tap the QR button below to pair a trusted device over Tor v3.",
@@ -142,10 +208,15 @@ fun ContactsScreen(
                 LazyColumn(modifier = Modifier.fillMaxSize()) {
                     items(filtered, key = { it.peerId }) { peer ->
                         val isOnline = connectedPeerIds.contains(peer.peerId)
+                        val isSelected = selectedPeerId == peer.peerId
                         val lastMsg = messagesByPeer[peer.peerId]?.lastOrNull()
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .background(
+                                    if (isSelected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.25f)
+                                    else Color.Transparent
+                                )
                                 .clickable { onSelectPeer(peer) }
                                 .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -163,27 +234,18 @@ fun ContactsScreen(
                                         style = MaterialTheme.typography.titleMedium,
                                         fontWeight = FontWeight.SemiBold,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
                                     )
                                     if (peer.wireGuardOptIn) {
-                                        Surface(
-                                            shape = RoundedCornerShape(8.dp),
-                                            color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.2f)
-                                        ) {
-                                            Text(
-                                                "WG USB",
-                                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = MaterialTheme.colorScheme.secondary
-                                            )
-                                        }
+                                        StatusBadgeChip("WG USB", OnyraTeal)
                                     }
                                 }
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     lastMsg?.text ?: "Tor v${peer.serviceKeyVersion} • ${peer.currentOnionAddress.take(16)}…",
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    color = if (isOnline) OnyraOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -191,7 +253,7 @@ fun ContactsScreen(
                         }
                         HorizontalDivider(
                             modifier = Modifier.padding(start = 80.dp),
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.25f)
+                            color = MaterialTheme.colorScheme.outline.copy(alpha = 0.2f)
                         )
                     }
                 }
@@ -204,14 +266,14 @@ fun ContactsScreen(
 fun TorStatusPill(state: TorBootstrapState) {
     val (label, dotColor) = when (state) {
         TorBootstrapState.Ready -> "Tor Ready" to OnyraOnlineGreen
-        is TorBootstrapState.Bootstrapping -> "Tor ${state.percent}%" to Color(0xFFF59E0B)
-        TorBootstrapState.Starting -> "Starting" to Color(0xFFF59E0B)
+        is TorBootstrapState.Bootstrapping -> "Tor ${state.percent}%" to OnyraAmber
+        TorBootstrapState.Starting -> "Starting" to OnyraAmber
         is TorBootstrapState.Error -> "Tor Error" to MaterialTheme.colorScheme.error
         TorBootstrapState.Stopped -> "Offline" to MaterialTheme.colorScheme.outline
     }
     Surface(
         shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant
+        color = dotColor.copy(alpha = 0.15f)
     ) {
         Row(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
@@ -219,7 +281,7 @@ fun TorStatusPill(state: TorBootstrapState) {
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-            Text(label, style = MaterialTheme.typography.labelMedium)
+            Text(label, style = MaterialTheme.typography.labelMedium, color = dotColor, fontWeight = FontWeight.SemiBold)
         }
     }
 }
@@ -227,7 +289,7 @@ fun TorStatusPill(state: TorBootstrapState) {
 @Composable
 fun PeerAvatar(name: String, seed: String, isOnline: Boolean, sizeDp: Int = 48) {
     val palette = listOf(
-        Color(0xFF7C3AED), Color(0xFF2563EB), Color(0xFF059669),
+        Color(0xFF7C3AED), Color(0xFF2563EB), Color(0xFF0D9488),
         Color(0xFFD97706), Color(0xFFDB2777), Color(0xFF0891B2)
     )
     val bg = palette[seed.hashCode().absoluteValue % palette.size]
@@ -241,6 +303,10 @@ fun PeerAvatar(name: String, seed: String, isOnline: Boolean, sizeDp: Int = 48) 
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .then(
+                    if (isOnline) Modifier.border(2.dp, OnyraOnlineGreen, CircleShape).padding(2.dp)
+                    else Modifier
+                )
                 .clip(CircleShape)
                 .background(bg),
             contentAlignment = Alignment.Center

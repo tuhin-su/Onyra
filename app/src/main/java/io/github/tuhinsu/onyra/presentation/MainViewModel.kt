@@ -22,6 +22,7 @@ import io.github.tuhinsu.onyra.domain.LocalDeviceIdentity
 import io.github.tuhinsu.onyra.domain.PairingManager
 import io.github.tuhinsu.onyra.domain.RotationManager
 import io.github.tuhinsu.onyra.domain.VerifiedPairingCandidate
+import io.github.tuhinsu.onyra.presentation.theme.ThemeMode
 import io.github.tuhinsu.onyra.service.ConnectionForegroundService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -87,6 +88,9 @@ class MainViewModel @Inject constructor(
     private val _backgroundMeshEnabled = MutableStateFlow(true)
     val backgroundMeshEnabled: StateFlow<Boolean> = _backgroundMeshEnabled.asStateFlow()
 
+    private val _themeMode = MutableStateFlow(ThemeMode.SYSTEM)
+    val themeMode: StateFlow<ThemeMode> = _themeMode.asStateFlow()
+
     init {
         viewModelScope.launch {
             _localIdentity.value = identityManager.getOrCreateIdentity()
@@ -128,6 +132,10 @@ class MainViewModel @Inject constructor(
 
     fun setBackgroundMeshEnabled(enabled: Boolean) {
         if (enabled) startService() else stopService()
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        _themeMode.value = mode
     }
 
     fun generateQrInvitation() {

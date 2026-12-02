@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,6 +27,7 @@ import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,12 +47,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.onyra.data.db.entity.PeerEntity
 import io.github.tuhinsu.onyra.presentation.ChatMessage
+import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
+import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
 import io.github.tuhinsu.onyra.presentation.theme.OnyraOnlineGreen
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -61,6 +67,7 @@ fun ChatScreen(
     peer: PeerEntity,
     isOnline: Boolean,
     messages: List<ChatMessage>,
+    showBackButton: Boolean = true,
     onSendMessage: (String) -> Unit,
     onConnectNow: () -> Unit,
     onOpenDetails: () -> Unit,
@@ -76,14 +83,17 @@ fun ChatScreen(
     }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                    if (showBackButton) {
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+                        }
                     }
                 },
                 title = {
@@ -99,17 +109,22 @@ fun ChatScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                if (isOnline) "Tor v3 encrypted • online" else "Offline • tap Connect or Details",
+                                if (isOnline) "Tor v3 encrypted • online" else "Offline • tap Connect",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = if (isOnline) OnyraOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant
+                                color = if (isOnline) OnyraOnlineGreen else MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 },
                 actions = {
                     if (!isOnline) {
-                        IconButton(onClick = onConnectNow) {
-                            Icon(Icons.Default.Lock, contentDescription = "Connect", tint = MaterialTheme.colorScheme.primary)
+                        FilledTonalButton(
+                            onClick = onConnectNow,
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Text("Connect", style = MaterialTheme.typography.labelMedium)
                         }
                     }
                     IconButton(onClick = onOpenDetails) {
@@ -121,7 +136,8 @@ fun ChatScreen(
         bottomBar = {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                tonalElevation = 3.dp
+                tonalElevation = 4.dp,
+                modifier = Modifier.navigationBarsPadding()
             ) {
                 Row(
                     modifier = Modifier
@@ -154,12 +170,16 @@ fun ChatScreen(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary)
+                            .background(
+                                Brush.linearGradient(
+                                    colors = listOf(OnyraGradientStart, OnyraGradientEnd)
+                                )
+                            )
                     ) {
                         Icon(
                             Icons.AutoMirrored.Filled.Send,
                             contentDescription = "Send",
-                            tint = MaterialTheme.colorScheme.onPrimary
+                            tint = Color.White
                         )
                     }
                 }
@@ -179,9 +199,9 @@ fun ChatScreen(
                 Surface(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.45f)
                 ) {
                     Row(
                         modifier = Modifier.padding(12.dp),
@@ -192,12 +212,12 @@ fun ChatScreen(
                             Icons.Default.Lock,
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = MaterialTheme.colorScheme.secondary
                         )
                         Text(
                             "End-to-end encrypted with X25519 + ChaCha20-Poly1305 over Tor v3 (${peer.currentOnionAddress.take(10)}…).",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -219,29 +239,36 @@ private fun MessageBubble(msg: ChatMessage) {
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (msg.isOutgoing) Arrangement.End else Arrangement.Start
     ) {
-        Surface(
-            shape = RoundedCornerShape(
-                topStart = 18.dp,
-                topEnd = 18.dp,
-                bottomStart = if (msg.isOutgoing) 18.dp else 4.dp,
-                bottomEnd = if (msg.isOutgoing) 4.dp else 18.dp
-            ),
-            color = if (msg.isOutgoing) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-            modifier = Modifier.widthIn(max = 300.dp)
+        val bubbleShape = RoundedCornerShape(
+            topStart = 18.dp,
+            topEnd = 18.dp,
+            bottomStart = if (msg.isOutgoing) 18.dp else 4.dp,
+            bottomEnd = if (msg.isOutgoing) 4.dp else 18.dp
+        )
+        Box(
+            modifier = Modifier
+                .widthIn(max = 300.dp)
+                .clip(bubbleShape)
+                .then(
+                    if (msg.isOutgoing) {
+                        Modifier.background(
+                            Brush.linearGradient(
+                                colors = listOf(
+                                    OnyraGradientStart.copy(alpha = 0.85f),
+                                    OnyraGradientEnd.copy(alpha = 0.80f)
+                                )
+                            )
+                        )
+                    } else {
+                        Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
+                    }
+                )
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
                 Text(
                     msg.text,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = if (msg.isOutgoing) {
-                        MaterialTheme.colorScheme.onPrimaryContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    }
+                    color = if (msg.isOutgoing) Color.White else MaterialTheme.colorScheme.onSurface
                 )
                 Row(
                     modifier = Modifier.align(Alignment.End).padding(top = 2.dp),
@@ -251,14 +278,14 @@ private fun MessageBubble(msg: ChatMessage) {
                     Text(
                         timeText,
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = if (msg.isOutgoing) Color.White.copy(alpha = 0.8f) else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     if (msg.isOutgoing) {
                         Icon(
                             Icons.Default.DoneAll,
                             contentDescription = "Sent",
                             modifier = Modifier.size(14.dp),
-                            tint = MaterialTheme.colorScheme.primary
+                            tint = Color.White
                         )
                     }
                 }

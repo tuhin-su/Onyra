@@ -4,7 +4,7 @@ import android.Manifest
 import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
-import android.graphics.Color
+import android.graphics.Color as AndroidColor
 import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,21 +14,31 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -38,17 +48,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import io.github.tuhinsu.onyra.domain.VerifiedPairingCandidate
+import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
+import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
 import java.util.concurrent.Executors
 
 @Composable
@@ -90,31 +107,128 @@ fun QrPairingScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text("QR Device Pairing", style = MaterialTheme.typography.headlineSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { showScanner = false; onGenerateQr() }) { Text("Show My QR") }
-            OutlinedButton(onClick = {
-                if (hasCameraPerm) showScanner = true else permLauncher.launch(Manifest.permission.CAMERA)
-            }) { Text("Scan Peer QR") }
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("Pair New Contact", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+            Text(
+                "One-way QR scan • Manual approval required",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        // Segmented Pill Switcher
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(4.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (!showScanner) {
+                    Button(
+                        onClick = { showScanner = false; onGenerateQr() },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Show My QR") }
+                } else {
+                    FilledTonalButton(
+                        onClick = { showScanner = false; onGenerateQr() },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Show My QR") }
+                }
+
+                if (showScanner) {
+                    Button(
+                        onClick = {
+                            if (hasCameraPerm) showScanner = true else permLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Scan Peer QR") }
+                } else {
+                    FilledTonalButton(
+                        onClick = {
+                            if (hasCameraPerm) showScanner = true else permLauncher.launch(Manifest.permission.CAMERA)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Scan Peer QR") }
+                }
+            }
         }
 
         if (!showScanner && qrPayload != null) {
             val bitmap = remember(qrPayload) { renderQrBitmap(qrPayload, 640) }
-            Image(bitmap = bitmap.asImageBitmap(), contentDescription = "Pairing QR", modifier = Modifier.size(260.dp))
-            Text("Screen capture disabled (FLAG_SECURE). Scan on trusted peer device.", style = MaterialTheme.typography.bodySmall)
+            Card(
+                shape = RoundedCornerShape(24.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                modifier = Modifier
+                    .border(
+                        width = 3.dp,
+                        brush = Brush.linearGradient(listOf(OnyraGradientStart, OnyraGradientEnd)),
+                        shape = RoundedCornerShape(24.dp)
+                    )
+            ) {
+                Image(
+                    bitmap = bitmap.asImageBitmap(),
+                    contentDescription = "Pairing QR",
+                    modifier = Modifier
+                        .padding(16.dp)
+                        .sizeIn(maxWidth = 250.dp, maxHeight = 250.dp)
+                        .aspectRatio(1f)
+                )
+            }
+            Text(
+                "Screen capture disabled (FLAG_SECURE). Keep this screen open until your peer scans.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else if (!showScanner) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(
+                    modifier = Modifier.padding(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("Tap \"Show My QR\" to generate a signed Tor v3 pairing code, or \"Scan Peer QR\" to connect.", style = MaterialTheme.typography.bodyMedium)
+                }
+            }
         }
 
         if (showScanner && hasCameraPerm) {
-            QrCameraScanner(
-                modifier = Modifier.fillMaxWidth().height(320.dp),
-                onBarcode = { raw ->
-                    showScanner = false
-                    onQrScanned(raw)
-                }
-            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 320.dp)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(20.dp))
+                    .border(
+                        2.dp,
+                        Brush.linearGradient(listOf(OnyraGradientStart, OnyraGradientEnd)),
+                        RoundedCornerShape(20.dp)
+                    )
+            ) {
+                QrCameraScanner(
+                    modifier = Modifier.fillMaxSize(),
+                    onBarcode = { raw ->
+                        showScanner = false
+                        onQrScanned(raw)
+                    }
+                )
+            }
         }
     }
 
@@ -124,15 +238,19 @@ fun QrPairingScreen(
             onDismissRequest = onDismissCandidate,
             title = { Text("Confirm New Contact") },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Device ID: ${scannedCandidate.invitation.deviceId}")
-                    Text("Fingerprint: ${scannedCandidate.fingerprint}")
-                    Text("Onion: ${scannedCandidate.invitation.onionAddress}")
+                Column(
+                    modifier = Modifier.imePadding(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text("Device ID: ${scannedCandidate.invitation.deviceId}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text("Fingerprint: ${scannedCandidate.fingerprint}", style = MaterialTheme.typography.bodySmall)
+                    Text("Onion: ${scannedCandidate.invitation.onionAddress}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     OutlinedTextField(
                         value = alias,
                         onValueChange = { alias = it },
                         label = { Text("Contact Name") },
-                        singleLine = true
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
@@ -193,7 +311,7 @@ private fun renderQrBitmap(content: String, size: Int): Bitmap {
     val bmp = Bitmap.createBitmap(size, size, Bitmap.Config.RGB_565)
     for (x in 0 until size) {
         for (y in 0 until size) {
-            bmp.setPixel(x, y, if (matrix.get(x, y)) Color.BLACK else Color.WHITE)
+            bmp.setPixel(x, y, if (matrix.get(x, y)) AndroidColor.BLACK else AndroidColor.WHITE)
         }
     }
     return bmp

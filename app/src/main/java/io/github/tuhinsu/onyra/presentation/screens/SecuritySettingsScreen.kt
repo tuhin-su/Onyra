@@ -5,6 +5,7 @@ import android.net.Uri
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -14,10 +15,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.Hub
+import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -30,24 +39,39 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import io.github.tuhinsu.onyra.R
 import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
 import io.github.tuhinsu.onyra.data.db.entity.KeyVersionEntity
 import io.github.tuhinsu.onyra.domain.LocalDeviceIdentity
+import io.github.tuhinsu.onyra.presentation.components.ColorfulIconBadge
+import io.github.tuhinsu.onyra.presentation.components.SectionHeader
+import io.github.tuhinsu.onyra.presentation.theme.OnyraAmber
+import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
+import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
+import io.github.tuhinsu.onyra.presentation.theme.OnyraOnlineGreen
+import io.github.tuhinsu.onyra.presentation.theme.OnyraPurple
+import io.github.tuhinsu.onyra.presentation.theme.OnyraRose
+import io.github.tuhinsu.onyra.presentation.theme.OnyraTeal
+import io.github.tuhinsu.onyra.presentation.theme.ThemeMode
 
 @Composable
 fun SecuritySettingsScreen(
     torState: TorBootstrapState,
     backgroundMeshEnabled: Boolean,
+    themeMode: ThemeMode,
     trustedPeerCount: Int,
     connectedPeerCount: Int,
     localIdentity: LocalDeviceIdentity?,
     revokedKeys: List<KeyVersionEntity>,
     onToggleBackgroundMesh: (Boolean) -> Unit,
+    onChangeThemeMode: (ThemeMode) -> Unit,
     onRestartMesh: () -> Unit,
     onOpenLogs: () -> Unit
 ) {
@@ -59,12 +83,24 @@ fun SecuritySettingsScreen(
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(OnyraGradientStart.copy(alpha = 0.16f), OnyraGradientEnd.copy(alpha = 0.12f))
+                        )
+                    )
+                    .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -72,18 +108,19 @@ fun SecuritySettingsScreen(
                     Image(
                         painter = painterResource(id = R.drawable.onyra_logo_full),
                         contentDescription = "Onyra",
-                        modifier = Modifier.size(44.dp)
+                        modifier = Modifier.size(44.dp).clip(CircleShape)
                     )
                     Column {
-                        Text("Settings", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-                        Text("Background Mesh & Security", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text("Settings", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        Text("Mesh, Theme & Security", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
                 TorStatusPill(torState)
             }
         }
 
-        // Background Tor Mesh Card (WhatsApp-style persistent connection)
+        item { SectionHeader("Mesh & Background") }
+
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -96,18 +133,22 @@ fun SecuritySettingsScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("Background Tor Mesh", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "Keep Tor v3 onion service active in background for instant incoming messages",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            ColorfulIconBadge(Icons.Default.Hub, OnyraTeal)
+                            Column {
+                                Text("Background Tor Mesh", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                                Text(
+                                    "Stay reachable over Tor v3 in background",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
-                        Switch(
-                            checked = backgroundMeshEnabled,
-                            onCheckedChange = onToggleBackgroundMesh
-                        )
+                        Switch(checked = backgroundMeshEnabled, onCheckedChange = onToggleBackgroundMesh)
                     }
 
                     when (torState) {
@@ -123,7 +164,7 @@ fun SecuritySettingsScreen(
                         TorBootstrapState.Ready -> Text(
                             "Connected • $connectedPeerCount/$trustedPeerCount peers live • 0 exposed ports",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = OnyraOnlineGreen
                         )
                         is TorBootstrapState.Error -> Text(
                             "Error: ${torState.message}",
@@ -134,10 +175,11 @@ fun SecuritySettingsScreen(
 
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = onRestartMesh, shape = RoundedCornerShape(12.dp)) {
-                            Text("Reconnect Mesh")
+                            Text("Reconnect")
                         }
                         OutlinedButton(onClick = onOpenLogs, shape = RoundedCornerShape(12.dp)) {
-                            Text("View Logs")
+                            ColorfulIconBadge(Icons.Default.BugReport, OnyraAmber, modifier = Modifier.size(20.dp))
+                            Text(" Logs", modifier = Modifier.padding(start = 4.dp))
                         }
                         if (!ignoringBattery) {
                             Button(
@@ -152,45 +194,88 @@ fun SecuritySettingsScreen(
                                     ignoringBattery = powerManager?.isIgnoringBatteryOptimizations(context.packageName) == true
                                 }
                             ) {
-                                Text("Unrestricted Battery")
+                                Text("Battery Free")
                             }
                         }
                     }
                     if (ignoringBattery) {
-                        Text("Battery Optimization: Unrestricted (Background-safe)", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ColorfulIconBadge(Icons.Default.BatteryChargingFull, OnyraOnlineGreen, modifier = Modifier.size(22.dp))
+                            Text("Battery Optimization: Unrestricted", style = MaterialTheme.typography.labelSmall, color = OnyraOnlineGreen)
+                        }
                     }
                 }
             }
         }
 
-        // Device Identity & Crypto Card
+        item { SectionHeader("Appearance") }
+
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
-                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Cryptographic Identity & Suite", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ColorfulIconBadge(Icons.Default.Palette, OnyraPurple)
+                        Text("App Theme", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ThemeMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = themeMode == mode,
+                                onClick = { onChangeThemeMode(mode) },
+                                label = { Text(mode.name.lowercase().replaceFirstChar { it.uppercase() }) }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        item { SectionHeader("Identity & Security") }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ColorfulIconBadge(Icons.Default.Shield, OnyraPurple)
+                        Text("Cryptographic Identity", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                    }
                     localIdentity?.let {
-                        Text("Device ID: ${it.deviceId}", style = MaterialTheme.typography.bodySmall)
+                        Text("Device ID: ${it.deviceId}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("Fingerprint: ${it.fingerprint}", style = MaterialTheme.typography.bodySmall)
                     }
-                    Text("• Device Key: Ed25519 (Keystore AES-256-GCM wrapped)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("• Session Cipher: X25519 + HKDF-SHA256 + ChaCha20-Poly1305", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("• Tor IPC: Private FILESYSTEM UDS (0700) + CookieAuth", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text("• Device Safety: allowBackup=false • usesCleartextTraffic=false", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("• Ed25519 Identity (Keystore AES-256-GCM wrapped)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("• X25519 + HKDF-SHA256 + ChaCha20-Poly1305 AEAD", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("• Tor Control & SOCKS5: Private FILESYSTEM UDS (0700)", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text("• allowBackup=false • usesCleartextTraffic=false", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
         }
 
         item {
-            Text("Revoked Service Fingerprints (${revokedKeys.size})", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+            Text(
+                "Revoked Service Fingerprints (${revokedKeys.size})",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = OnyraRose
+            )
         }
 
         if (revokedKeys.isEmpty()) {
             item {
-                Text("No revoked onion identities yet.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    "No revoked onion identities yet.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(bottom = 16.dp)
+                )
             }
         } else {
             items(revokedKeys, key = { it.keyId }) { key ->
@@ -198,7 +283,7 @@ fun SecuritySettingsScreen(
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text("Peer ${key.peerId.take(12)} • v${key.version}", style = MaterialTheme.typography.labelLarge)
                         Text("Fingerprint: ${key.fingerprint}", style = MaterialTheme.typography.bodySmall)
-                        Text("Onion: ${key.publicKey}", style = MaterialTheme.typography.bodySmall)
+                        Text("Onion: ${key.publicKey}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }
