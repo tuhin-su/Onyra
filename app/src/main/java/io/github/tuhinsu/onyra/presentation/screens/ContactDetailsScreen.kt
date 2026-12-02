@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -130,7 +132,7 @@ fun ContactDetailsScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(modifier = Modifier.fillMaxWidth().animateContentSize()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Identity & Onion Service", style = MaterialTheme.typography.titleMedium)
                 Text("Status: ${if (isOnline) "Connected (Tor Duplex)" else "Offline"}")
@@ -169,7 +171,7 @@ fun ContactDetailsScreen(
             }
         }
 
-        Card(modifier = Modifier.fillMaxWidth()) {
+        Card(modifier = Modifier.fillMaxWidth().animateContentSize()) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Encrypted Duplex Message", style = MaterialTheme.typography.titleMedium)
                 OutlinedTextField(
@@ -321,6 +323,7 @@ private fun LanShareProfileCard(
     onSave: (LanSharePeerConfig) -> Unit
 ) {
     val clipboard = LocalClipboardManager.current
+    var copiedEndpoint by remember { mutableStateOf<String?>(null) }
     var enabled by remember(config.peerId, config.enabled) { mutableStateOf(config.enabled) }
     var ifaceType by remember(config.peerId, config.interfaceType) { mutableStateOf(config.interfaceType) }
     var targetsRaw by remember(config.peerId, config.sharedTargetsRaw) { mutableStateOf(config.sharedTargetsRaw) }
@@ -332,7 +335,7 @@ private fun LanShareProfileCard(
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth().animateContentSize()) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -465,8 +468,15 @@ private fun LanShareProfileCard(
                                         fontWeight = FontWeight.Medium
                                     )
                                 }
-                                IconButton(onClick = { clipboard.setText(AnnotatedString(fwd.localBindEndpoint)) }) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = "Copy endpoint")
+                                IconButton(onClick = {
+                                    clipboard.setText(AnnotatedString(fwd.localBindEndpoint))
+                                    copiedEndpoint = fwd.localBindEndpoint
+                                }) {
+                                    Icon(
+                                        imageVector = if (copiedEndpoint == fwd.localBindEndpoint) Icons.Default.Check else Icons.Default.ContentCopy,
+                                        contentDescription = "Copy endpoint",
+                                        tint = if (copiedEndpoint == fwd.localBindEndpoint) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
                                 }
                             }
                         }

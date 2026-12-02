@@ -10,7 +10,14 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -178,53 +185,76 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                if (showLogs) {
-                    LogsScreen(
-                        onRunTorSelfTest = vm::runTorSelfTest,
-                        onBack = { showLogs = false }
-                    )
-                } else if (!isWide && currentPeer != null && activeTab == OnyraTab.CHATS) {
-                    if (showPeerDetails) {
-                        ContactDetailsScreen(
-                            peer = currentPeer,
-                            isOnline = connectedIds.contains(currentPeer.peerId),
-                            pendingRotations = (pendingOutboundRotations + pendingApprovals).filter { it.peerId == currentPeer.peerId },
-                            lanShareConfig = lanShareConfigs[currentPeer.peerId] ?: LanSharePeerConfig(
-                                peerId = currentPeer.peerId,
-                                virtualIp = LanShareManager.assignVirtualIp(currentPeer.peerId)
-                            ),
-                            activeForwards = activeLanForwards.filter { it.peerId == currentPeer.peerId },
-                            onSaveLanShare = vm::saveLanShareConfig,
-                            onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
-                            onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
-                            onEditContact = { name, onion, pubKey ->
-                                vm.editContact(currentPeer.peerId, name, onion, pubKey) { updated ->
-                                    selectedPeer = updated
-                                }
-                            },
-                            onParseUpdateQr = vm::parseContactUpdateQr,
-                            onDeleteContact = {
-                                vm.deleteContact(currentPeer.peerId) {
-                                    selectedPeer = null
-                                    showPeerDetails = false
-                                }
-                            },
-                            onBack = { showPeerDetails = false }
-                        )
-                    } else {
-                        ChatScreen(
-                            peer = currentPeer,
-                            isOnline = connectedIds.contains(currentPeer.peerId),
-                            messages = messagesByPeer[currentPeer.peerId].orEmpty(),
-                            commQueueItem = commQueueItems.firstOrNull { it.peerId == currentPeer.peerId },
-                            showBackButton = true,
-                            onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
-                            onConnectNow = { vm.connectPeer(currentPeer.peerId) },
-                            onOpenDetails = { showPeerDetails = true },
-                            onBack = { selectedPeer = null; showPeerDetails = false }
-                        )
-                    }
-                } else {
+                val routeKey = when {
+                    showLogs -> "logs"
+                    !isWide && currentPeer != null && activeTab == OnyraTab.CHATS && showPeerDetails -> "details:${currentPeer.peerId}"
+                    !isWide && currentPeer != null && activeTab == OnyraTab.CHATS -> "chat:${currentPeer.peerId}"
+                    else -> "main"
+                }
+
+                AnimatedContent(
+                    targetState = routeKey,
+                    transitionSpec = {
+                        val goingDeeper = targetState != "main" && (initialState == "main" || targetState.startsWith("details:"))
+                        if (goingDeeper) {
+                            (slideInHorizontally(tween(240)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                                (slideOutHorizontally(tween(240)) { -it / 6 } + fadeOut(tween(180)))
+                        } else {
+                            (slideInHorizontally(tween(240)) { -it / 4 } + fadeIn(tween(220))) togetherWith
+                                (slideOutHorizontally(tween(240)) { it / 3 } + fadeOut(tween(180)))
+                        }
+                    },
+                    label = "screen_transition"
+                ) { screen ->
+                    when {
+                        screen == "logs" -> {
+                            LogsScreen(
+                                onRunTorSelfTest = vm::runTorSelfTest,
+                                onBack = { showLogs = false }
+                            )
+                        }
+                        screen.startsWith("details:") && currentPeer != null -> {
+                            ContactDetailsScreen(
+                                peer = currentPeer,
+                                isOnline = connectedIds.contains(currentPeer.peerId),
+                                pendingRotations = (pendingOutboundRotations + pendingApprovals).filter { it.peerId == currentPeer.peerId },
+                                lanShareConfig = lanShareConfigs[currentPeer.peerId] ?: LanSharePeerConfig(
+                                    peerId = currentPeer.peerId,
+                                    virtualIp = LanShareManager.assignVirtualIp(currentPeer.peerId)
+                                ),
+                                activeForwards = activeLanForwards.filter { it.peerId == currentPeer.peerId },
+                                onSaveLanShare = vm::saveLanShareConfig,
+                                onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
+                                onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
+                                onEditContact = { name, onion, pubKey ->
+                                    vm.editContact(currentPeer.peerId, name, onion, pubKey) { updated ->
+                                        selectedPeer = updated
+                                    }
+                                },
+                                onParseUpdateQr = vm::parseContactUpdateQr,
+                                onDeleteContact = {
+                                    vm.deleteContact(currentPeer.peerId) {
+                                        selectedPeer = null
+                                        showPeerDetails = false
+                                    }
+                                },
+                                onBack = { showPeerDetails = false }
+                            )
+                        }
+                        screen.startsWith("chat:") && currentPeer != null -> {
+                            ChatScreen(
+                                peer = currentPeer,
+                                isOnline = connectedIds.contains(currentPeer.peerId),
+                                messages = messagesByPeer[currentPeer.peerId].orEmpty(),
+                                commQueueItem = commQueueItems.firstOrNull { it.peerId == currentPeer.peerId },
+                                showBackButton = true,
+                                onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
+                                onConnectNow = { vm.connectPeer(currentPeer.peerId) },
+                                onOpenDetails = { showPeerDetails = true },
+                                onBack = { selectedPeer = null; showPeerDetails = false }
+                            )
+                        }
+                        else -> {
                     Scaffold(
                         snackbarHost = { SnackbarHost(snackbarHostState) },
                         bottomBar = {
@@ -310,7 +340,11 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                                Crossfade(targetState = activeTab, label = "tab_transition") { tab ->
+                                Crossfade(
+                                    targetState = activeTab,
+                                    animationSpec = tween(180),
+                                    label = "tab_transition"
+                                ) { tab ->
                                     when (tab) {
                                     OnyraTab.CHATS -> {
                                         if (isWide) {
@@ -456,6 +490,8 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             }
+                        }
+                    }
                         }
                     }
                 }
