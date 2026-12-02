@@ -24,4 +24,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Onyra"
-include(":app")
+include(":app", ":corecommunication")

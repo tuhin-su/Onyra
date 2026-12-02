@@ -14,14 +14,15 @@ import android.os.IBinder
 import androidx.core.app.NotificationCompat
 import io.github.tuhinsu.onyra.MainActivity
 import io.github.tuhinsu.onyra.R
-import io.github.tuhinsu.onyra.core.protocol.FrameType
-import io.github.tuhinsu.onyra.core.security.AuditLogger
-import io.github.tuhinsu.onyra.core.tor.OnionServiceManager
-import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
-import io.github.tuhinsu.onyra.core.tor.TorManager
-import io.github.tuhinsu.onyra.data.repository.PeerRepository
-import io.github.tuhinsu.onyra.domain.ApprovalManager
-import io.github.tuhinsu.onyra.domain.ConnectionManager
+import io.github.tuhinsu.corecommunication.core.protocol.FrameType
+import io.github.tuhinsu.corecommunication.core.security.AuditLogger
+import io.github.tuhinsu.corecommunication.core.tor.OnionServiceManager
+import io.github.tuhinsu.corecommunication.core.tor.TorBootstrapState
+import io.github.tuhinsu.corecommunication.core.tor.TorManager
+import io.github.tuhinsu.corecommunication.data.repository.PeerRepository
+import io.github.tuhinsu.corecommunication.domain.ApprovalManager
+import io.github.tuhinsu.corecommunication.domain.ConnectionManager
+import io.github.tuhinsu.corecommunication.domain.MessagingManager
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,11 +39,14 @@ class ConnectionForegroundService : Service() {
     @Inject lateinit var torManager: TorManager
     @Inject lateinit var onionServiceManager: OnionServiceManager
     @Inject lateinit var connectionManager: ConnectionManager
+    @Inject lateinit var messagingManager: MessagingManager
+    @Inject lateinit var messageNotificationService: MessageNotificationService
     @Inject lateinit var approvalManager: ApprovalManager
     @Inject lateinit var peerRepository: PeerRepository
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var bootstrapJob: Job? = null
     private var frameJob: Job? = null
 
     override fun onCreate() {
@@ -56,6 +60,10 @@ class ConnectionForegroundService : Service() {
             shutdownSafely()
             return START_NOT_STICKY
         }
+        if (intent?.action == ACTION_RESTART) {
+            connectionManager.stopAll()
+            torManager.restart()
+        }
 
         startForeground(NOTIFICATION_ID, buildNotification("Starting Tor & private UDS..."))
         startMeshStack()
@@ -63,10 +71,21 @@ class ConnectionForegroundService : Service() {
     }
 
     private fun startMeshStack() {
+        val prefs = getSharedPreferences(BootCompletedReceiver.PREFS_NAME, Context.MODE_PRIVATE)
+        val savedModes = BootCompletedReceiver.loadSavedModes(
+            prefs.getStringSet(BootCompletedReceiver.KEY_ENABLED_MODES, emptySet()).orEmpty()
+        )
         connectionManager.startInboundListener()
-        torManager.start()
+        connectionManager.setTransportModes(savedModes)
 
-        scope.launch {
+        if (savedModes.isEmpty()) {
+            updateNotification("All communication modes OFF — enable in Settings")
+        } else if (io.github.tuhinsu.corecommunication.core.network.TransportMode.TOR !in savedModes) {
+            updateNotification("Direct mode active (${savedModes.joinToString { it.label }})")
+        }
+
+        bootstrapJob?.cancel()
+        bootstrapJob = scope.launch {
             torManager.bootstrapState.collect { state ->
                 when (state) {
                     is TorBootstrapState.Bootstrapping -> {
@@ -212,9 +231,19 @@ class ConnectionForegroundService : Service() {
         const val NOTIFICATION_ID = 1001
         const val APPROVAL_NOTIFICATION_ID = 1002
         const val ACTION_STOP = "io.github.tuhinsu.onyra.STOP_SERVICE"
+        const val ACTION_RESTART = "io.github.tuhinsu.onyra.RESTART_SERVICE"
 
         fun start(context: Context) {
             val intent = Intent(context, ConnectionForegroundService::class.java)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        fun restart(context: Context) {
+            val intent = Intent(context, ConnectionForegroundService::class.java).setAction(ACTION_RESTART)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {

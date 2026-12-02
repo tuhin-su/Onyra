@@ -6,12 +6,12 @@ Devices operate embedded Tor clients, host independent Tor v3 onion services ove
 
 ## 2. Core Architecture & Technology Decisions
 - **Language / UI**: Kotlin, Jetpack Compose (Material 3), Clean Architecture + MVVM, Hilt DI, Kotlin Coroutines & Flow.
-- **Embedded Tor**: Guardian Project `info.guardianproject:tor-android` (`0.4.9.11` / C-Tor `0.4.9.14`) behind a swappable `TorEngine` / `TorManager` abstraction.
+- **Embedded Tor**: Guardian Project `info.guardianproject:tor-android` (`0.4.8.16.1`) behind a swappable `TorEngine` / `TorManager` abstraction.
   - `SocksPort unix:<filesDir>/tor/sockets/tor-socks.sock IsolateSOCKSAuth`
   - `ControlPort unix:<filesDir>/tor/sockets/tor-control.sock`
   - `CookieAuthentication 1` with `0700` directory permissions.
   - Zero TCP `SocksPort` or `ControlPort` listeners.
-- **Filesystem UDS Inbound Server**: `android.system.Os` (`AF_UNIX`, `SOCK_STREAM`) bound to a `FILESYSTEM` path wrapped in `LocalServerSocket(FileDescriptor)` so C-Tor can forward `ADD_ONION ... Port=9000,unix:<path>` directly without any local TCP port.
+- **Loopback Inbound Listener**: `UdsInboundServer` binds a strictly loopback-only (`127.0.0.1:<ephemeral>`) socket for `ADD_ONION` forwarding (complying with Android 15+ hidden-API restrictions while keeping Tor Control & SOCKS5 on private `FILESYSTEM` UDS).
 - **Cryptography & Storage**:
   - Permanent device identity: Ed25519 (Tink) + `device_id = SHA-256(pubKey)`.
   - Session key agreement: Ephemeral X25519 + HKDF-SHA256 + ChaCha20-Poly1305 AEAD.
