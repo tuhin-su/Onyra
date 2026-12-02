@@ -27,5 +27,7 @@ data class RotationEntity(
     val transitionSignature: String,
     val approvalStatus: ApprovalStatus,
     val requestedAt: Long,
-    val approvedAt: Long? = null
+    val approvedAt: Long? = null,
+    val newIdentityPublicKey: String? = null,
+    val serializedPayload: String? = null
 )

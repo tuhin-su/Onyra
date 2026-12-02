@@ -26,6 +26,7 @@ import io.github.tuhinsu.corecommunication.domain.LocalDeviceIdentity
 import io.github.tuhinsu.corecommunication.domain.MessagingManager
 import io.github.tuhinsu.corecommunication.domain.PairingManager
 import io.github.tuhinsu.corecommunication.domain.RotationManager
+import io.github.tuhinsu.corecommunication.domain.RotationScope
 import io.github.tuhinsu.corecommunication.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.presentation.theme.ThemeMode
 import io.github.tuhinsu.onyra.service.ConnectionForegroundService
@@ -81,6 +82,9 @@ class MainViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val pendingApprovals: StateFlow<List<RotationEntity>> = rotationRepository.observePendingApprovals()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val pendingOutboundRotations: StateFlow<List<RotationEntity>> = rotationRepository.observePendingOutbound()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val revokedKeys: StateFlow<List<KeyVersionEntity>> = keyRepository.observeRevoked()
@@ -264,8 +268,28 @@ class MainViewModel @Inject constructor(
     fun rotateForContact(peerId: String) {
         viewModelScope.launch {
             runCatching { rotationManager.rotateForContact(peerId) }
-                .onSuccess { _statusBanner.value = "Rotation v${it.newServiceVersion} sent to contact" }
+                .onSuccess { _statusBanner.value = "Rotation v${it.newServiceVersion} sent / queued for contact" }
                 .onFailure { _statusBanner.value = "Rotation failed: ${it.message}" }
+        }
+    }
+
+    fun rotateKeys(scope: RotationScope, targetPeerIds: List<String>?) {
+        viewModelScope.launch {
+            runCatching { rotationManager.rotateKeys(scope, targetPeerIds) }
+                .onSuccess { list ->
+                    _localIdentity.value = identityManager.getOrCreateIdentity()
+                    val queued = list.count { it.approvalStatus == io.github.tuhinsu.corecommunication.data.db.entity.ApprovalStatus.PENDING_OUTBOUND }
+                    val sent = list.size - queued
+                    _statusBanner.value = "Key rotated: $sent sent online, $queued queued for offline delivery"
+                }
+                .onFailure { _statusBanner.value = "Key rotation failed: ${it.message}" }
+        }
+    }
+
+    fun retryPendingRotation(peerId: String) {
+        viewModelScope.launch {
+            connectionManager.connectToPeer(peerId)
+            rotationManager.flushPendingOutboundForPeer(peerId)
         }
     }
 

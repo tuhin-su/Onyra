@@ -20,6 +20,12 @@ interface PeerDao {
     @Query("SELECT * FROM peers WHERE peerId = :peerId LIMIT 1")
     suspend fun getById(peerId: String): PeerEntity?
 
+    @Query("SELECT * FROM peers WHERE identityPublicKey = :publicKeyBase64 LIMIT 1")
+    suspend fun getByPublicKey(publicKeyBase64: String): PeerEntity?
+
+    @Query("UPDATE peers SET identityPublicKey = :publicKey, identityFingerprint = :fingerprint, currentOnionAddress = :onionAddress, serviceKeyVersion = :version, lastSeen = :timestamp WHERE peerId = :peerId")
+    suspend fun updateIdentityAndOnion(peerId: String, publicKey: String, fingerprint: String, onionAddress: String, version: Int, timestamp: Long)
+
     @Query("SELECT * FROM peers WHERE peerId = :peerId LIMIT 1")
     fun observeById(peerId: String): Flow<PeerEntity?>
 

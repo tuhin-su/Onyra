@@ -135,7 +135,11 @@ class ConnectionManager @Inject constructor(
         _connectedPeerIds.value = emptySet()
     }
 
-    suspend fun connectToPeer(peerId: String, targetOnion: String? = null): DuplexSession {
+    suspend fun connectToPeer(
+        peerId: String,
+        targetOnion: String? = null,
+        targetPublicKeyBase64: String? = null
+    ): DuplexSession {
         val peer = peerRepository.getPeer(peerId)
             ?: error("Unknown peer: $peerId")
         val onion = targetOnion ?: peer.currentOnionAddress
@@ -148,7 +152,7 @@ class ConnectionManager @Inject constructor(
         return performMutualAuthAndOpenSession(
             transport = transport,
             expectedPeerId = peerId,
-            expectedPubKeyBase64 = peer.identityPublicKey,
+            expectedPubKeyBase64 = targetPublicKeyBase64 ?: peer.identityPublicKey,
             isInitiator = true,
             replaceExisting = false
         )
@@ -202,8 +206,11 @@ class ConnectionManager @Inject constructor(
             val remoteEphPub = first.payload.copyOfRange(0, 32)
             val remoteIdPub = first.payload.copyOfRange(32, 64)
             val remotePeerId = IdentityCrypto.deriveDeviceId(remoteIdPub)
+            val remotePubB64 = IdentityCrypto.encodeBase64(remoteIdPub)
             val peer = peerRepository.getPeer(remotePeerId)
+                ?: peerRepository.getPeerByPublicKey(remotePubB64)
                 ?: throw SecurityException("Rejected unauthenticated peer")
+            val canonicalPeerId = peer.peerId
 
             val localEph = SessionCrypto.generateEphemeralX25519()
             val sig = identityManager.signWithDeviceIdentity(localEph.publicKey + remoteEphPub)
@@ -226,14 +233,14 @@ class ConnectionManager @Inject constructor(
                 KeystoreManager.zeroize(localEph.privateKey)
             }
 
-            val session = DuplexSession(remotePeerId, transport, keys) { closedId ->
+            val session = DuplexSession(canonicalPeerId, transport, keys) { closedId ->
                 activeSessions.remove(closedId)
                 _connectedPeerIds.value = activeSessions.keys.toSet()
             }
             session.start()
-            promoteReplacementSession(remotePeerId, session)
+            promoteReplacementSession(canonicalPeerId, session)
             observeSessionFrames(session)
-            recordSessionInDb(remotePeerId, keys.sessionId)
+            recordSessionInDb(canonicalPeerId, keys.sessionId)
         } catch (t: Throwable) {
             AuditLogger.w("ConnectionMgr", "Inbound connection rejected", t)
             runCatching { transport.close() }

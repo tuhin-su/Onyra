@@ -28,7 +28,7 @@ import io.github.tuhinsu.corecommunication.data.db.entity.SessionEntity
         RotationEntity::class,
         MessageEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = true
 )
 @TypeConverters(DbConverters::class)
@@ -64,6 +64,13 @@ abstract class QRMeshDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_messages_peerId_timestamp` ON `messages` (`peerId`, `timestamp`)"
                 )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `rotations` ADD COLUMN `newIdentityPublicKey` TEXT")
+                db.execSQL("ALTER TABLE `rotations` ADD COLUMN `serializedPayload` TEXT")
             }
         }
     }

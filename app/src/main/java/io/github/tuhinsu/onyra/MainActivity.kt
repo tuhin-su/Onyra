@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 val peers by vm.trustedPeers.collectAsStateWithLifecycle()
                 val connectedIds by vm.connectedPeerIds.collectAsStateWithLifecycle()
                 val pendingApprovals by vm.pendingApprovals.collectAsStateWithLifecycle()
+                val pendingOutboundRotations by vm.pendingOutboundRotations.collectAsStateWithLifecycle()
                 val revokedKeys by vm.revokedKeys.collectAsStateWithLifecycle()
                 val qrPayload by vm.qrPayload.collectAsStateWithLifecycle()
                 val qrExpiresAt by vm.qrExpiresAt.collectAsStateWithLifecycle()
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
                         ContactDetailsScreen(
                             peer = currentPeer,
                             isOnline = connectedIds.contains(currentPeer.peerId),
+                            pendingRotations = (pendingOutboundRotations + pendingApprovals).filter { it.peerId == currentPeer.peerId },
                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
                             onEditContact = { name, onion ->
@@ -324,6 +326,7 @@ class MainActivity : ComponentActivity() {
                                                         ContactDetailsScreen(
                                                             peer = currentPeer,
                                                             isOnline = connectedIds.contains(currentPeer.peerId),
+                                                            pendingRotations = (pendingOutboundRotations + pendingApprovals).filter { it.peerId == currentPeer.peerId },
                                                             onRotateOnion = { vm.rotateForContact(currentPeer.peerId) },
                                                             onSendMessage = { vm.sendMessage(currentPeer.peerId, it) },
                                                             onEditContact = { name, onion ->
@@ -389,7 +392,11 @@ class MainActivity : ComponentActivity() {
                                         onClearPairingError = vm::clearPairingError
                                     )
                                     OnyraTab.ROTATIONS -> RotationScreen(
+                                        peers = peers,
+                                        pendingOutbound = pendingOutboundRotations,
                                         pendingApprovals = pendingApprovals,
+                                        onRotateKeys = vm::rotateKeys,
+                                        onRetryOutbound = vm::retryPendingRotation,
                                         onApprove = vm::approveRotation,
                                         onReject = vm::rejectRotation
                                     )

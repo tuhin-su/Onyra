@@ -16,6 +16,12 @@ interface RotationDao {
     @Query("SELECT * FROM rotations WHERE approvalStatus = 'PENDING_USER_APPROVAL' ORDER BY requestedAt DESC")
     fun observePendingApprovals(): Flow<List<RotationEntity>>
 
+    @Query("SELECT * FROM rotations WHERE approvalStatus = 'PENDING_OUTBOUND' ORDER BY requestedAt DESC")
+    fun observePendingOutbound(): Flow<List<RotationEntity>>
+
+    @Query("SELECT * FROM rotations WHERE peerId = :peerId AND approvalStatus = 'PENDING_OUTBOUND' ORDER BY requestedAt ASC")
+    suspend fun getPendingOutboundForPeer(peerId: String): List<RotationEntity>
+
     @Query("SELECT * FROM rotations WHERE rotationId = :rotationId LIMIT 1")
     suspend fun getById(rotationId: String): RotationEntity?
 

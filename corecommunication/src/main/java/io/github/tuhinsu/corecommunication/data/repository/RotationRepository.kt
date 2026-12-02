@@ -13,6 +13,9 @@ class RotationRepository @Inject constructor(
 ) {
     fun observeForPeer(peerId: String): Flow<List<RotationEntity>> = rotationDao.observeForPeer(peerId)
     fun observePendingApprovals(): Flow<List<RotationEntity>> = rotationDao.observePendingApprovals()
+    fun observePendingOutbound(): Flow<List<RotationEntity>> = rotationDao.observePendingOutbound()
+    suspend fun getPendingOutboundForPeer(peerId: String): List<RotationEntity> =
+        rotationDao.getPendingOutboundForPeer(peerId)
     suspend fun getById(rotationId: String): RotationEntity? = rotationDao.getById(rotationId)
     suspend fun getByPeerAndVersion(peerId: String, newVersion: Int): RotationEntity? =
         rotationDao.getByPeerAndVersion(peerId, newVersion)

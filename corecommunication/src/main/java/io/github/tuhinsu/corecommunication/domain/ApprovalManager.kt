@@ -43,15 +43,22 @@ class ApprovalManager @Inject constructor(
         val update = json.decodeFromString<IdentityUpdatePayload>(String(rawPayload, Charsets.UTF_8))
 
         val peer = peerRepository.getPeer(update.deviceId)
+            ?: peerRepository.getPeerByPublicKey(update.identityPublicKey)
             ?: throw SecurityException("Identity update from unknown peer")
         require(peer.trustedStatus == TrustedStatus.TRUSTED) {
             "Peer is not in TRUSTED state"
         }
         require(update.identityPublicKey == peer.identityPublicKey) {
-            "Permanent identity key mismatch"
+            "Current identity key mismatch"
         }
-        require(update.newOnionAddress.endsWith(".onion") && update.newOnionAddress != update.oldOnionAddress) {
-            "Invalid new onion address"
+        val onionChanged = update.newOnionAddress.endsWith(".onion") && update.newOnionAddress != update.oldOnionAddress
+        val keyChanged = !update.newIdentityPublicKey.isNullOrBlank() && update.newIdentityPublicKey != peer.identityPublicKey
+        require(onionChanged || keyChanged) {
+            "Rotation must change either .onion address or Ed25519 key"
+        }
+        if (keyChanged) {
+            val newPubBytes = IdentityCrypto.decodeBase64(update.newIdentityPublicKey!!)
+            require(newPubBytes.size == 32) { "Invalid new Ed25519 key length" }
         }
         require(update.newServiceKeyVersion > peer.serviceKeyVersion) {
             "Service key version must strictly increase"
@@ -75,10 +82,11 @@ class ApprovalManager @Inject constructor(
             oldServiceVersion = update.oldServiceKeyVersion,
             newServiceVersion = update.newServiceKeyVersion,
             oldOnionAddress = update.oldOnionAddress,
-            newOnionAddress = update.newOnionAddress,
+            newOnionAddress = update.newOnionAddress.ifBlank { peer.currentOnionAddress },
             transitionSignature = update.transitionSignature,
             approvalStatus = ApprovalStatus.PENDING_USER_APPROVAL,
-            requestedAt = update.timestamp
+            requestedAt = update.timestamp,
+            newIdentityPublicKey = update.newIdentityPublicKey
         )
         rotationRepository.upsert(rotation)
         AuditLogger.i("ApprovalMgr", "Queued manual approval for peer ${peer.peerId.take(8)}")
@@ -101,20 +109,34 @@ class ApprovalManager @Inject constructor(
         // Step 1 & 2: Establish and authenticate replacement connection BEFORE touching old connection
         val replacementSession = connectionManager.connectToPeer(
             peerId = rotation.peerId,
-            targetOnion = rotation.newOnionAddress
+            targetOnion = rotation.newOnionAddress,
+            targetPublicKeyBase64 = rotation.newIdentityPublicKey
         )
 
         val now = System.currentTimeMillis()
         // Step 3: Confirm over the new authenticated session
         replacementSession.send(FrameType.ROTATION_APPROVAL, rotation.rotationId.toByteArray(Charsets.UTF_8))
 
-        // Step 4: Persist new trusted onion & revoke old service fingerprint
-        peerRepository.updatePeerOnion(
-            peerId = rotation.peerId,
-            newOnion = rotation.newOnionAddress,
-            newVersion = rotation.newServiceVersion,
-            timestamp = now
-        )
+        // Step 4: Persist new trusted identity/onion & revoke old service fingerprint
+        val newPub = rotation.newIdentityPublicKey
+        if (!newPub.isNullOrBlank()) {
+            val newPubBytes = IdentityCrypto.decodeBase64(newPub)
+            peerRepository.updateIdentityAndOnion(
+                peerId = rotation.peerId,
+                publicKey = newPub,
+                fingerprint = IdentityCrypto.formatFingerprint(newPubBytes),
+                onionAddress = rotation.newOnionAddress,
+                version = rotation.newServiceVersion,
+                timestamp = now
+            )
+        } else {
+            peerRepository.updatePeerOnion(
+                peerId = rotation.peerId,
+                newOnion = rotation.newOnionAddress,
+                newVersion = rotation.newServiceVersion,
+                timestamp = now
+            )
+        }
         keyRepository.revokeVersion(rotation.peerId, rotation.oldServiceVersion, now)
         keyRepository.upsert(
             KeyVersionEntity(

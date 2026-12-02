@@ -21,6 +21,15 @@ class PeerRepository @Inject constructor(
     fun observeOnionServices(peerId: String): Flow<List<OnionServiceEntity>> = onionServiceDao.observeForPeer(peerId)
 
     suspend fun getPeer(peerId: String): PeerEntity? = peerDao.getById(peerId)
+    suspend fun getPeerByPublicKey(publicKeyBase64: String): PeerEntity? = peerDao.getByPublicKey(publicKeyBase64)
+    suspend fun updateIdentityAndOnion(
+        peerId: String,
+        publicKey: String,
+        fingerprint: String,
+        onionAddress: String,
+        version: Int,
+        timestamp: Long
+    ) = peerDao.updateIdentityAndOnion(peerId, publicKey, fingerprint, onionAddress, version, timestamp)
     suspend fun getAllTrusted(): List<PeerEntity> = peerDao.getAllTrusted()
     suspend fun upsertPeer(peer: PeerEntity) = peerDao.upsert(peer)
     suspend fun updateLastSeen(peerId: String, timestamp: Long) = peerDao.updateLastSeen(peerId, timestamp)

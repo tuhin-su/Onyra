@@ -49,6 +49,29 @@ class IdentityManager @Inject constructor(
         }
     }
 
+    /**
+     * Generates and persists a fresh Ed25519 identity keypair in Keystore.
+     * Note: callers rotating keys must sign any transition proofs with the old identity BEFORE calling this.
+     */
+    @Synchronized
+    fun rotateIdentityKeypair(): LocalDeviceIdentity {
+        val generated = IdentityCrypto.generateEd25519KeyPair()
+        return saveRotatedIdentityKeypair(generated)
+    }
+
+    @Synchronized
+    fun saveRotatedIdentityKeypair(
+        generated: io.github.tuhinsu.corecommunication.core.crypto.Ed25519KeyPairData
+    ): LocalDeviceIdentity {
+        return try {
+            keystoreManager.saveWrappedSecret(PUB_KEY_ALIAS, generated.publicKey)
+            keystoreManager.saveWrappedSecret(PRIV_KEY_ALIAS, generated.privateKey)
+            buildIdentity(generated.publicKey)
+        } finally {
+            KeystoreManager.zeroize(generated.privateKey)
+        }
+    }
+
     private fun buildIdentity(publicKey: ByteArray): LocalDeviceIdentity {
         return LocalDeviceIdentity(
             deviceId = IdentityCrypto.deriveDeviceId(publicKey),

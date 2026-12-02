@@ -28,7 +28,7 @@ object DatabaseModule {
             QRMeshDatabase::class.java,
             QRMeshDatabase.DB_NAME
         )
-            .addMigrations(QRMeshDatabase.MIGRATION_1_2)
+            .addMigrations(QRMeshDatabase.MIGRATION_1_2, QRMeshDatabase.MIGRATION_2_3)
             .build()
     }
 

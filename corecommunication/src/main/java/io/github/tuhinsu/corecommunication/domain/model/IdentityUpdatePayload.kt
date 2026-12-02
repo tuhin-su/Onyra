@@ -13,10 +13,12 @@ data class IdentityUpdatePayload(
     @SerialName("new_service_key_version") val newServiceKeyVersion: Int,
     val nonce: String,
     val timestamp: Long,
-    @SerialName("transition_signature") val transitionSignature: String
+    @SerialName("transition_signature") val transitionSignature: String,
+    @SerialName("new_identity_public_key") val newIdentityPublicKey: String? = null
 ) {
     fun canonicalTransitionBytes(): ByteArray {
-        val canonical = "ROTATE|$deviceId|$identityPublicKey|$oldOnionAddress|$newOnionAddress|$oldServiceKeyVersion|$newServiceKeyVersion|$nonce|$timestamp"
-        return canonical.toByteArray(Charsets.UTF_8)
+        val base = "ROTATE|$deviceId|$identityPublicKey|$oldOnionAddress|$newOnionAddress|$oldServiceKeyVersion|$newServiceKeyVersion|$nonce|$timestamp"
+        val full = if (newIdentityPublicKey == null) base else "$base|$newIdentityPublicKey"
+        return full.toByteArray(Charsets.UTF_8)
     }
 }
