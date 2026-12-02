@@ -33,6 +33,11 @@ data class VerifiedPairingCandidate(
     val fingerprint: String
 )
 
+data class GeneratedQrInvitation(
+    val rawJson: String,
+    val expiresAt: Long
+)
+
 data class InboundPairingRequest(
     val candidate: VerifiedPairingCandidate,
     val decision: CompletableDeferred<Pair<Boolean, String>>
@@ -58,7 +63,7 @@ class PairingManager @Inject constructor(
     /**
      * Generates a signed QR pairing invitation using an ephemeral v3 onion service.
      */
-    suspend fun createPairingInvitation(ttlMillis: Long = 15 * 60_000L): String {
+    suspend fun createPairingInvitation(ttlMillis: Long = 15 * 60_000L): GeneratedQrInvitation {
         val identity = identityManager.getOrCreateIdentity()
         val onion = onionServiceManager.createEphemeralPairingService()
         val expiresAt = System.currentTimeMillis() + ttlMillis
@@ -74,7 +79,7 @@ class PairingManager @Inject constructor(
         )
         val sig = identityManager.signWithDeviceIdentity(unsigned.canonicalSigningBytes())
         val signed = unsigned.copy(signature = IdentityCrypto.encodeBase64(sig))
-        return json.encodeToString(signed)
+        return GeneratedQrInvitation(json.encodeToString(signed), expiresAt)
     }
 
     /**
@@ -123,6 +128,10 @@ class PairingManager @Inject constructor(
     ): PeerEntity {
         val invite = candidate.invitation
         val localIdentity = identityManager.getOrCreateIdentity()
+        if (invite.deviceId == localIdentity.deviceId) {
+            AuditLogger.security("PairingGuard", "Blocked self-pairing QR attempt")
+            throw IllegalArgumentException("Cannot pair with your own device")
+        }
         val myPeerOnion = onionServiceManager.provisionRawPeerOnion(invite.deviceId, 1)
 
         val requestUnsigned = PairingInvitation(
@@ -143,7 +152,8 @@ class PairingManager @Inject constructor(
             val socket = socksConnector.connectOnion(
                 onionAddress = invite.onionAddress,
                 port = OnionServiceManager.VIRTUAL_PORT,
-                isolationKey = invite.deviceId
+                isolationKey = invite.deviceId,
+                soTimeoutMs = 75_000
             )
             LocalSocketTransport(socket).use { transport ->
                 val reqFrame = BinaryFrame(

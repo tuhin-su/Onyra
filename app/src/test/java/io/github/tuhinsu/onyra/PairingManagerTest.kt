@@ -103,4 +103,25 @@ class PairingManagerTest {
         val (type, _) = mgr.handleInboundPairingRequest("{}".toByteArray())
         assertEquals(FrameType.PAIRING_REJECT, type)
     }
+
+    @Test
+    fun expiredInvitationIsRejected() {
+        val kp = IdentityCrypto.generateEd25519KeyPair()
+        val deviceId = IdentityCrypto.deriveDeviceId(kp.publicKey)
+        val unsigned = PairingInvitation(
+            deviceId = deviceId,
+            identityPublicKey = IdentityCrypto.encodeBase64(kp.publicKey),
+            onionAddress = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.onion",
+            serviceKeyVersion = 1,
+            nonce = IdentityCrypto.randomNonceBase64(),
+            expiresAt = System.currentTimeMillis() - 1_000L,
+            signature = ""
+        )
+        val sig = IdentityCrypto.sign(kp.privateKey, unsigned.canonicalSigningBytes())
+        val raw = Json.encodeToString(unsigned.copy(signature = IdentityCrypto.encodeBase64(sig)))
+        val mgr = createManager()
+        assertThrows(IllegalArgumentException::class.java) {
+            mgr.validateScannedInvitation(raw)
+        }
+    }
 }

@@ -64,6 +64,13 @@ class TorManager @Inject constructor(
                 // Wait for control.sock and cookie auth file to appear
                 var attempts = 0
                 while ((!storageLayout.controlSocketFile.exists() || !storageLayout.cookieAuthFile.exists()) && attempts < 60) {
+                    if (torProcess != null && !torProcess!!.isAlive) {
+                        val exit = torProcess!!.exitValue()
+                        val err = runCatching { torProcess!!.errorStream.bufferedReader().readText().takeLast(200) }.getOrNull().orEmpty()
+                        AuditLogger.security("TorManager", "Tor exited early ($exit): $err")
+                        _bootstrapState.value = TorBootstrapState.Error("Tor exited ($exit)")
+                        return@launch
+                    }
                     delay(250)
                     attempts++
                 }

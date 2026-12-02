@@ -14,7 +14,6 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -34,7 +33,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +43,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -63,9 +66,12 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.common.InputImage
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import io.github.tuhinsu.onyra.core.tor.TorBootstrapState
 import io.github.tuhinsu.onyra.domain.VerifiedPairingCandidate
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientEnd
 import io.github.tuhinsu.onyra.presentation.theme.OnyraGradientStart
+import io.github.tuhinsu.onyra.presentation.theme.OnyraOnlineGreen
+import kotlinx.coroutines.delay
 import java.util.concurrent.Executors
 
 @Composable
@@ -82,8 +88,12 @@ fun FlagSecureEffect() {
 
 @Composable
 fun QrPairingScreen(
+    torState: TorBootstrapState,
     qrPayload: String?,
+    qrExpiresAt: Long,
+    isGeneratingQr: Boolean,
     scannedCandidate: VerifiedPairingCandidate?,
+    onStartMesh: () -> Unit,
     onGenerateQr: () -> Unit,
     onQrScanned: (String) -> Unit,
     onConfirmPairing: (String) -> Unit,
@@ -100,6 +110,24 @@ fun QrPairingScreen(
     val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         hasCameraPerm = granted
         if (granted) showScanner = true
+    }
+
+    val isTorReady = torState is TorBootstrapState.Ready
+    var nowMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    // Auto-generate QR once Tor becomes Ready (never show QR before ready to connect)
+    LaunchedEffect(isTorReady, showScanner, qrPayload) {
+        if (isTorReady && !showScanner && qrPayload == null && !isGeneratingQr) {
+            onGenerateQr()
+        }
+    }
+
+    LaunchedEffect(qrExpiresAt) {
+        while (qrExpiresAt > System.currentTimeMillis()) {
+            nowMillis = System.currentTimeMillis()
+            delay(1_000L)
+        }
+        nowMillis = System.currentTimeMillis()
     }
 
     Column(
@@ -134,13 +162,13 @@ fun QrPairingScreen(
             ) {
                 if (!showScanner) {
                     Button(
-                        onClick = { showScanner = false; onGenerateQr() },
+                        onClick = { showScanner = false; if (isTorReady) onGenerateQr() },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) { Text("Show My QR") }
                 } else {
                     FilledTonalButton(
-                        onClick = { showScanner = false; onGenerateQr() },
+                        onClick = { showScanner = false; if (isTorReady) onGenerateQr() },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
                     ) { Text("Show My QR") }
@@ -166,33 +194,8 @@ fun QrPairingScreen(
             }
         }
 
-        if (!showScanner && qrPayload != null) {
-            val bitmap = remember(qrPayload) { renderQrBitmap(qrPayload, 640) }
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = Color.White),
-                modifier = Modifier
-                    .border(
-                        width = 3.dp,
-                        brush = Brush.linearGradient(listOf(OnyraGradientStart, OnyraGradientEnd)),
-                        shape = RoundedCornerShape(24.dp)
-                    )
-            ) {
-                Image(
-                    bitmap = bitmap.asImageBitmap(),
-                    contentDescription = "Pairing QR",
-                    modifier = Modifier
-                        .padding(16.dp)
-                        .sizeIn(maxWidth = 250.dp, maxHeight = 250.dp)
-                        .aspectRatio(1f)
-                )
-            }
-            Text(
-                "Screen capture disabled (FLAG_SECURE). Keep this screen open until your peer scans.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        } else if (!showScanner) {
+        if (!isTorReady) {
+            // Do NOT show or allow QR pairing until Tor is fully ready to connect
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(18.dp),
@@ -201,14 +204,104 @@ fun QrPairingScreen(
                 Column(
                     modifier = Modifier.padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Text("Tap \"Show My QR\" to generate a signed Tor v3 pairing code, or \"Scan Peer QR\" to connect.", style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "Waiting for Tor Connection",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    when (torState) {
+                        TorBootstrapState.Stopped -> {
+                            Text("Tor is stopped. Start Tor mesh so your device can host a reachable .onion pairing code.", style = MaterialTheme.typography.bodySmall)
+                            Button(onClick = onStartMesh) { Text("Start Tor Mesh") }
+                        }
+                        TorBootstrapState.Starting -> {
+                            Text("Starting embedded Tor over private UDS…", style = MaterialTheme.typography.bodySmall)
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        is TorBootstrapState.Bootstrapping -> {
+                            Text("Bootstrapping Tor (${torState.percent}%) — QR will appear once ready to connect.", style = MaterialTheme.typography.bodySmall)
+                            LinearProgressIndicator(progress = { torState.percent / 100f }, modifier = Modifier.fillMaxWidth())
+                        }
+                        is TorBootstrapState.Error -> {
+                            Text("Tor error: ${torState.message}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                            Button(onClick = onStartMesh) { Text("Retry Tor Mesh") }
+                        }
+                        TorBootstrapState.Ready -> Unit
+                    }
+                }
+            }
+        } else if (!showScanner) {
+            if (isGeneratingQr) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    CircularProgressIndicator()
+                    Text("Creating Tor v3 onion pairing service…", style = MaterialTheme.typography.bodySmall)
+                }
+            } else if (qrPayload != null) {
+                val remainingSec = ((qrExpiresAt - nowMillis) / 1000L).coerceAtLeast(0L)
+                val isExpired = qrExpiresAt > 0L && remainingSec == 0L
+
+                if (isExpired) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(18.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(20.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text("QR Code Expired", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                            Button(onClick = onGenerateQr) { Text("Generate Fresh QR") }
+                        }
+                    }
+                } else {
+                    val bitmap = remember(qrPayload) { renderQrBitmap(qrPayload, 640) }
+                    Card(
+                        shape = RoundedCornerShape(24.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        modifier = Modifier.border(
+                            width = 3.dp,
+                            brush = Brush.linearGradient(listOf(OnyraGradientStart, OnyraGradientEnd)),
+                            shape = RoundedCornerShape(24.dp)
+                        )
+                    ) {
+                        Image(
+                            bitmap = bitmap.asImageBitmap(),
+                            contentDescription = "Pairing QR",
+                            modifier = Modifier
+                                .padding(16.dp)
+                                .sizeIn(maxWidth = 250.dp, maxHeight = 250.dp)
+                                .aspectRatio(1f)
+                        )
+                    }
+                    val mins = remainingSec / 60
+                    val secs = remainingSec % 60
+                    Text(
+                        "Ready to connect • Expires in %02d:%02d".format(mins, secs),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = OnyraOnlineGreen,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    OutlinedButton(onClick = onGenerateQr, shape = RoundedCornerShape(12.dp)) {
+                        Text("Refresh QR")
+                    }
+                    Text(
+                        "Screen capture disabled (FLAG_SECURE). Keep this screen open until your peer scans.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         }
 
-        if (showScanner && hasCameraPerm) {
+        if (showScanner && hasCameraPerm && isTorReady) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

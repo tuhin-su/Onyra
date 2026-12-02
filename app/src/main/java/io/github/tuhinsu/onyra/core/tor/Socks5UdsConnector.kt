@@ -23,7 +23,8 @@ class Socks5UdsConnector @Inject constructor(
     suspend fun connectOnion(
         onionAddress: String,
         port: Int = 9000,
-        isolationKey: String
+        isolationKey: String,
+        soTimeoutMs: Int = 45_000
     ): LocalSocket = withContext(Dispatchers.IO) {
         val cleanHost = onionAddress.trim().lowercase()
         require(cleanHost.endsWith(".onion")) { "Only .onion targets are permitted" }
@@ -36,6 +37,7 @@ class Socks5UdsConnector @Inject constructor(
                     LocalSocketAddress.Namespace.FILESYSTEM
                 )
             )
+            socket.soTimeout = soTimeoutMs
             val out = socket.outputStream
             val input = DataInputStream(socket.inputStream)
 

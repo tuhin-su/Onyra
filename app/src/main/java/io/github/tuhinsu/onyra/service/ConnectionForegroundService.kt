@@ -43,6 +43,7 @@ class ConnectionForegroundService : Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var networkCallback: ConnectivityManager.NetworkCallback? = null
+    private var bootstrapJob: Job? = null
     private var frameJob: Job? = null
 
     override fun onCreate() {
@@ -66,7 +67,8 @@ class ConnectionForegroundService : Service() {
         connectionManager.startInboundListener()
         torManager.start()
 
-        scope.launch {
+        bootstrapJob?.cancel()
+        bootstrapJob = scope.launch {
             torManager.bootstrapState.collect { state ->
                 when (state) {
                     is TorBootstrapState.Bootstrapping -> {

@@ -98,6 +98,8 @@ class MainActivity : ComponentActivity() {
                 val pendingApprovals by vm.pendingApprovals.collectAsStateWithLifecycle()
                 val revokedKeys by vm.revokedKeys.collectAsStateWithLifecycle()
                 val qrPayload by vm.qrPayload.collectAsStateWithLifecycle()
+                val qrExpiresAt by vm.qrExpiresAt.collectAsStateWithLifecycle()
+                val isGeneratingQr by vm.isGeneratingQr.collectAsStateWithLifecycle()
                 val scannedCandidate by vm.scannedCandidate.collectAsStateWithLifecycle()
                 val inboundPairing by vm.pendingInboundPairing.collectAsStateWithLifecycle()
                 val messagesByPeer by vm.messagesByPeer.collectAsStateWithLifecycle()
@@ -302,8 +304,12 @@ class MainActivity : ComponentActivity() {
                                         }
                                     }
                                     OnyraTab.PAIR -> QrPairingScreen(
+                                        torState = torState,
                                         qrPayload = qrPayload,
+                                        qrExpiresAt = qrExpiresAt,
+                                        isGeneratingQr = isGeneratingQr,
                                         scannedCandidate = scannedCandidate,
+                                        onStartMesh = vm::startService,
                                         onGenerateQr = vm::generateQrInvitation,
                                         onQrScanned = vm::onQrScanned,
                                         onConfirmPairing = { alias ->

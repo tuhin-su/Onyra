@@ -105,6 +105,8 @@ class TorControlClient @Inject constructor() {
             ?.removePrefix("250-status/bootstrap-phase=")
     }
 
+    fun isConnected(): Boolean = socket != null && writer != null
+
     suspend fun sendCommand(command: String): List<String> = cmdMutex.withLock {
         val w = writer ?: error("TorControlClient not connected")
         val future = CompletableFuture<List<String>>()
@@ -114,7 +116,7 @@ class TorControlClient @Inject constructor() {
             w.write("\r\n")
             w.flush()
         }
-        future.get()
+        future.get(15, java.util.concurrent.TimeUnit.SECONDS)
     }
 
     private fun readLoop() {

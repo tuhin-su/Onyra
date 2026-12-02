@@ -76,6 +76,12 @@ class MainViewModel @Inject constructor(
     private val _qrPayload = MutableStateFlow<String?>(null)
     val qrPayload: StateFlow<String?> = _qrPayload.asStateFlow()
 
+    private val _qrExpiresAt = MutableStateFlow(0L)
+    val qrExpiresAt: StateFlow<Long> = _qrExpiresAt.asStateFlow()
+
+    private val _isGeneratingQr = MutableStateFlow(false)
+    val isGeneratingQr: StateFlow<Boolean> = _isGeneratingQr.asStateFlow()
+
     private val _scannedCandidate = MutableStateFlow<VerifiedPairingCandidate?>(null)
     val scannedCandidate: StateFlow<VerifiedPairingCandidate?> = _scannedCandidate.asStateFlow()
 
@@ -139,10 +145,25 @@ class MainViewModel @Inject constructor(
     }
 
     fun generateQrInvitation() {
+        if (torState.value !is TorBootstrapState.Ready) {
+            _qrPayload.value = null
+            _qrExpiresAt.value = 0L
+            _statusBanner.value = "Waiting for Tor to finish connecting before creating QR"
+            return
+        }
         viewModelScope.launch {
+            _isGeneratingQr.value = true
             runCatching { pairingManager.createPairingInvitation() }
-                .onSuccess { _qrPayload.value = it }
-                .onFailure { _statusBanner.value = "QR generation failed: ${it.message}" }
+                .onSuccess {
+                    _qrPayload.value = it.rawJson
+                    _qrExpiresAt.value = it.expiresAt
+                }
+                .onFailure {
+                    _qrPayload.value = null
+                    _qrExpiresAt.value = 0L
+                    _statusBanner.value = "QR generation failed: ${it.message}"
+                }
+            _isGeneratingQr.value = false
         }
     }
 
