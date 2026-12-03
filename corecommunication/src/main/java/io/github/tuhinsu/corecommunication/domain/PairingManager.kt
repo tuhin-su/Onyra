@@ -200,7 +200,12 @@ class PairingManager @Inject constructor(
         localNodes: List<String>,
         enabledModes: Set<TransportMode>
     ): P2pScanCheckResult {
-        val peerNodes = (invite.p2pNodes + listOfNotNull(invite.p2pEndpoint))
+        val rawPeerNodes = if (invite.p2pNodes.isNotEmpty()) {
+            invite.p2pNodes
+        } else {
+            listOfNotNull(invite.p2pEndpoint)
+        }
+        val peerNodes = rawPeerNodes
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .distinct()
